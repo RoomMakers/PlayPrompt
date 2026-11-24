@@ -1,0 +1,14 @@
+# 기본: 줄바꿈 자동 정리
+* text=auto eol=lf
+
+# 윈도우 실행 파일은 CRLF 유지
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 바이너리
+*.png binary
+*.jpg binary
+*.wav binary
+*.mp3 binary
+*.mp4 binary
+*.task binary

@@ -1,0 +1,29 @@
+# 비밀 키 (절대 올리지 않기)
+api_key.txt
+gemini_key.txt
+.env
+
+# 파이썬
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Processing 빌드 / 실행 결과
+.build/
+*.class
+application.*/
+*.log
+hs_err_pid*.log
+
+# 각자 PC 설정
+camera_index.txt
+
+# 큰 모델 파일 (실행 시 자동 다운로드)
+*.task
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
