@@ -418,7 +418,7 @@ class RuleBrain:
                     said.append("두더지잡기 기계를 치웠어요")
                 elif has(clause, W_START):
                     actions.append({"op": "start_mole_game"})
-                    said.append("두더지잡기 시작! 15초 동안 망치로 두더지를 잡아보세요")
+                    said.append("두더지잡기 시작! 30초 동안 망치로 두더지를 잡아보세요")
                 else:
                     wall = ("left" if has(clause, ["왼쪽", "좌측", "왼편", "left"]) else
                             "right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else "back")
@@ -671,7 +671,7 @@ You change the room only by calling the apply_actions tool once. Available ops:
                                            pos = centre along the wall (x for back, z for left/right); leave it out
                                            for the default spot. One per room; a new one replaces it.
                                            When the user just says "두더지잡기" (whack-a-mole), put the machine down.
-  start_mole_game {{}}                     start a 15-second whack-a-mole game: moles pop up and the user hits them with
+  start_mole_game {{}}                     start a 30-second whack-a-mole game: moles pop up and the user hits them with
                                            the hammer. If there is no machine it is put down first. "시작" = start.
   remove_mole_machine {{}}                 remove the whack-a-mole machine
   set_color   {{id, color}}

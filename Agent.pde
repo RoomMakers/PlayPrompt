@@ -209,7 +209,7 @@ class AgentLink implements Runnable {
         if (wall.length() == 0 || scoreboards.get(i).wall.equals(wall)) scoreboards.remove(i);
     } else if (op.equals("add_mole_machine")) {          // 두더지잡기 기계를 벽 쪽에 놓기 (MoleMachine.pde)
       placeMoleMachine(a.getString("wall", "back"), a.getFloat("pos", Float.NaN));
-    } else if (op.equals("start_mole_game")) {           // 15초 게임 시작 (기계가 없으면 먼저 놓음)
+    } else if (op.equals("start_mole_game")) {           // 30초 게임 시작 (기계가 없으면 먼저 놓음)
       if (moleMachine == null) placeMoleMachine("back", Float.NaN);
       moleMachine.start();
     } else if (op.equals("remove_mole_machine")) {

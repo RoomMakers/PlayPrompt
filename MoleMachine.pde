@@ -2,7 +2,8 @@
 //
 //  "두더지잡기"            → 기계가 벽 쪽에 나타남 (에이전트 op: add_mole_machine {wall, pos})
 //                            wall = back(정면 먼 벽, 기본) / left / right,  pos = 벽을 따라 놓을 위치
-//  "두더지잡기 시작해줘"   → 15초 게임 시작, 두더지가 무작위로 올라옴 (op: start_mole_game)
+//  "두더지잡기 시작해줘"   → 30초 게임 시작, 두더지가 무작위로 올라옴 (op: start_mole_game)
+//  벽의 START 버튼         → 망치(또는 손)로 치면 게임 시작
 //  "두더지잡기 치워줘"     → 기계 없애기 (op: remove_mole_machine)
 //  G 키 (테스트용)         → 기계가 없으면 놓고, 있으면 게임 시작
 //
@@ -12,7 +13,7 @@
 // 기계 좌표: 가운데 (x, z) 에서 u = 기계의 오른쪽(R), v = 벽 쪽(B). 앞면(플레이어 쪽)은 v = -D/2
 
 MoleMachine moleMachine = null;     // 방에 하나만
-final int MOLE_GAME_MS = 15000;      // 게임 시간 15초
+final int MOLE_GAME_MS = 30000;      // 게임 시간 30초
 
 // 기계를 벽 쪽에 놓는다 (이미 있으면 새 자리로). pos 가 NaN 이면 기본 자리.
 // 바닥의 망치가 기계 자리와 겹치면 기계 앞 바닥으로 옮겨 둔다
@@ -36,6 +37,26 @@ float groundAt(float px, float pz) {
   return 0;
 }
 
+// 두더지·버튼 명암에 쓰는 빛 방향 (망치 머리 drawOrientedBox 와 같은 방향: 위쪽 앞에서)
+final PVector MOLE_LIGHT = new PVector(0.3, 1, -0.5).normalize();
+
+// 명암이 있는 공: 어두운 바깥 → 빛 쪽으로 밝아지는 동심원 + 반짝임
+void shadedSphere(PVector c, float r, color base) {
+  PVector p = projW(c);
+  if (p == null) return;
+  PVector hl = projW(PVector.add(c, PVector.mult(MOLE_LIGHT, r)));
+  float dx = hl == null ? 0 : hl.x - p.x, dy = hl == null ? 0 : hl.y - p.y;
+  float R = r * p.z;
+  noStroke();
+  for (int k = 0; k < 12; k++) {
+    float t = k / 11.0, lit = lerp(0.5, 1.12, t), rr = R * (1 - 0.78 * t);
+    fill(min(255, red(base) * lit), min(255, green(base) * lit), min(255, blue(base) * lit));
+    ellipse(p.x + dx * 0.5 * t, p.y + dy * 0.5 * t, rr * 2, rr * 2);
+  }
+  fill(255, 255, 255, 90);
+  ellipse(p.x + dx * 0.55, p.y + dy * 0.55, R * 0.36, R * 0.26);
+}
+
 // 월드 좌표 → 화면 좌표 (카메라 뒤면 null)
 PVector projW(float wx, float wy, float wz) { return project(player.toCamera(wx, wy, wz)); }
 PVector projW(PVector p) { return projW(p.x, p.y, p.z); }
@@ -56,6 +77,10 @@ class MoleMachine {
   boolean playing = false, finished = false;
   int startAt = 0, nextSpawn = 0, score = 0, finishedAt = 0;
   ArrayList<ScorePop> pops = new ArrayList<ScorePop>();
+  // 벽의 START 버튼 (기계 옆 벽면, 높이 1 m)
+  final float BTN_R = 0.1, BTN_Y = 1.0;
+  float btnU;                                   // 기계 좌표에서 버튼 위치 (기계 왼쪽 옆, 방 밖이면 오른쪽)
+  int pressedAt = -10000;
 
   MoleMachine(String wall, float pos) {
     if (wall.equals("left")) {
@@ -74,6 +99,26 @@ class MoleMachine {
     }
     this.wall = wall;
     R = new PVector(B.z, 0, -B.x);
+    btnU = -(W / 2 + 0.45);
+    PVector t = L(btnU, BTN_Y, 0);                // 벽을 따라서만 검사 (벽 자체는 방 끝이라 빼고)
+    if (abs(t.x) > ROOM_W - 0.3 || t.z < 0.3 || t.z > ROOM_D - 0.3) btnU = -btnU;
+  }
+
+  // 버튼 돔의 가운데 (벽에서 5 cm 튀어나옴, 눌리면 2 cm)
+  PVector buttonPos(boolean pressed) { return L(btnU, BTN_Y, D / 2 + WALL_GAP - (pressed ? 0.02 : 0.05)); }
+
+  // 망치 머리(또는 손)가 버튼을 치면 게임 시작. 게임 중엔 눌러도 무시
+  void checkButton(Hammer hm) {
+    if (playing || millis() - pressedAt < 800) return;
+    PVector b = buttonPos(false);
+    boolean byHammer = hm.held && hm.ready && hm.headVel.mag() > 0.6 && PVector.dist(hm.head, b) < hm.HIT_R + BTN_R + 0.03;
+    boolean byHand = hand.visible && hand.vel.mag() > 0.3 && PVector.dist(hand.pos, b) < hand.HAND_R + BTN_R + 0.04;
+    if (!byHammer && !byHand) return;
+    pressedAt = millis();
+    if (byHammer) hm.sparks.add(new HitSpark(b, max(hm.headVel.mag(), 2)));
+    println("[HandVR] start button hit (" + (byHammer ? "hammer" : "hand") + ")");
+    start();
+    agent.say("AI", "두더지잡기 시작! " + MOLE_GAME_MS / 1000 + "초 동안 망치로 두더지를 잡아보세요");
   }
 
   // 기계 좌표 (u 오른쪽, y 높이, v 벽 쪽) → 월드 좌표
@@ -95,7 +140,7 @@ class MoleMachine {
     startAt = millis();
     nextSpawn = startAt + 600;
     for (int i = 0; i < 9; i++) { h[i] = 0; upUntil[i] = 0; whacked[i] = false; }
-    println("[HandVR] mole game start (15s)");
+    println("[HandVR] mole game start (" + MOLE_GAME_MS / 1000 + "s)");
   }
 
   float timeLeft() { return playing ? max(0, (MOLE_GAME_MS - (millis() - startAt)) / 1000.0) : 0; }
@@ -121,7 +166,7 @@ class MoleMachine {
         finished = true;
         finishedAt = now;
         for (int i = 0; i < 9; i++) upUntil[i] = 0;
-        agent.say("AI", "끝! 15초 동안 두더지 " + score + "마리를 잡았어요");
+        agent.say("AI", "끝! " + MOLE_GAME_MS / 1000 + "초 동안 두더지 " + score + "마리를 잡았어요");
         println("[HandVR] mole game over, score " + score);
       }
     }
@@ -176,6 +221,7 @@ class MoleMachine {
 
   void draw() {
     drawFloorShadow();
+    drawButton();
     drawSign();
     drawCabinet();
     // 구멍과 두더지: 카메라에서 먼 것부터
@@ -290,7 +336,7 @@ class MoleMachine {
     String line;
     if (playing) line = "점수 " + score + "    남은 시간 " + ceil(timeLeft()) + "초";
     else if (finished) line = "끝!  점수 " + score;
-    else line = "'두더지잡기 시작해줘'";
+    else line = "벽의 START 버튼을 치세요";
     textSize(max(9, 0.075 * t2.z));
     fill(255); text(line, t2.x, t2.y);
     // 시간 막대 (게임 중에만): 초록 → 노랑 → 빨강
@@ -302,6 +348,37 @@ class MoleMachine {
                         : lerpColor(color(235, 70, 60), color(250, 210, 60), f * 2);
       frontQuad(bl, lerp(bl, br, f), by0, by1, fv - 0.004, c);
     }
+  }
+
+  // 벽의 START 버튼: 검정·노랑 판 + 은색 받침 + 빨간 돔 (게임 전엔 깜빡이며 빛남, 게임 중엔 회색)
+  void drawButton() {
+    float vw = D / 2 + WALL_GAP - 0.004;
+    frontQuad(btnU - 0.21, btnU + 0.21, BTN_Y - 0.21, BTN_Y + 0.29, vw, color(28, 28, 32));
+    frontQuad(btnU - 0.18, btnU + 0.18, BTN_Y - 0.18, BTN_Y + 0.18, vw - 0.002, color(250, 200, 40));
+    frontQuad(btnU - 0.15, btnU + 0.15, BTN_Y - 0.15, BTN_Y + 0.15, vw - 0.003, color(38, 38, 44));
+    noStroke();
+    boolean pressed = millis() - pressedAt < 250;
+    if (!playing && (millis() / 400) % 2 == 0) { fill(255, 70, 50, 70); wallCircle(btnU, BTN_Y, vw - 0.006, BTN_R + 0.07); }
+    fill(175, 180, 195); wallCircle(btnU, BTN_Y, vw - 0.008, BTN_R + 0.03);
+    fill(90, 92, 105);   wallCircle(btnU, BTN_Y, vw - 0.01, BTN_R + 0.005);
+    shadedSphere(buttonPos(pressed), BTN_R, playing ? color(130, 130, 138) : color(228, 38, 38));
+    PVector lp = projW(L(btnU, BTN_Y + 0.235, vw - 0.004));
+    if (lp != null) {
+      textAlign(CENTER, CENTER); textSize(max(9, 0.075 * lp.z));
+      fill(255, 215, 80); text("START", lp.x, lp.y);
+    }
+  }
+
+  // 벽(앞쪽을 향한 세로면) 위의 원
+  void wallCircle(float u, float y, float v, float r) {
+    beginShape();
+    for (int k = 0; k < 24; k++) {
+      float a = TWO_PI * k / 24;
+      PVector p = projW(L(u + cos(a) * r, y + sin(a) * r, v));
+      if (p == null) { endShape(); return; }
+      vertex(p.x, p.y);
+    }
+    endShape(CLOSE);
   }
 
   void drawHole(int i) {
@@ -319,19 +396,94 @@ class MoleMachine {
     noFill(); flatCircleOutline(c.x, c.y + 0.006, c.z, HOLE_R + RIM);
   }
 
+  // 입체 두더지: 원기둥 몸통(세로 띠마다 빛 계산) + 공 모양 머리·귀·주둥이·코 (명암 그라데이션)
+  // 얼굴은 머리 구 표면 위의 3D 점으로 잡아서, 보는 각도에 따라 자연스럽게 돌아간다
   void drawMole(int i) {
-    PVector base = projW(holePos(i)), hw = moleHead(i), hp = projW(hw);
-    if (base == null || hp == null) return;
-    float d = 2 * MOLE_R * hp.z;
-    float len = max(base.y - hp.y, 0);
+    PVector hole = holePos(i), c = moleHead(i);
+    if (projW(c) == null) return;
+    PVector UP = new PVector(0, 1, 0);
+    PVector F = new PVector(player.x - c.x, 0, player.z - c.z); F.normalize();   // 플레이어 쪽
+    PVector side = new PVector(F.z, 0, -F.x);
+    PVector F3 = PVector.add(F, PVector.mult(UP, 0.3)); F3.normalize();         // 살짝 올려다보는 얼굴
+    float r = MOLE_R, br = r * 0.86;
+    // 몸통: 플레이어 쪽 반원을 세로 띠 14개로 (아래는 구멍 안에서 시작)
+    float y0 = TOP_H - 0.03, y1 = c.y;
+    float ac = atan2(F.z, F.x);
     noStroke();
-    fill(96, 62, 38);                                       // 몸통 (오른쪽 그늘)
-    rect(hp.x - d * 0.45, hp.y, d * 0.9, len);
-    fill(124, 80, 50);
-    rect(hp.x - d * 0.45, hp.y, d * 0.62, len);
-    if (len > d * 0.55) { fill(205, 165, 120); ellipse(hp.x, hp.y + d * 0.78, d * 0.5, min(d * 0.55, len * 0.6)); }   // 배
-    drawMoleFace(hp.x, hp.y, d, whacked[i], whacked[i] ? 0.85 : 1);
+    for (int k = 0; k < 14; k++) {
+      float a0 = ac - HALF_PI + PI * k / 14, a1 = ac - HALF_PI + PI * (k + 1) / 14, am = (a0 + a1) / 2;
+      PVector n = new PVector(cos(am), 0, sin(am));
+      float lit = 0.42 + 0.58 * max(n.dot(MOLE_LIGHT) / 0.6, 0);
+      boolean belly = abs(am - ac) < 0.55;
+      PVector p0 = projW(hole.x + cos(a0) * br, y0, hole.z + sin(a0) * br), p1 = projW(hole.x + cos(a1) * br, y0, hole.z + sin(a1) * br);
+      PVector q0 = projW(hole.x + cos(a0) * br, y1, hole.z + sin(a0) * br), q1 = projW(hole.x + cos(a1) * br, y1, hole.z + sin(a1) * br);
+      if (p0 == null || p1 == null || q0 == null || q1 == null) continue;
+      fill(122 * lit, 80 * lit, 50 * lit); stroke(122 * lit, 80 * lit, 50 * lit); strokeWeight(1);   // 같은 색 테두리 = 띠 사이 틈 없앰
+      quad(p0.x, p0.y, p1.x, p1.y, q1.x, q1.y, q0.x, q0.y);
+      if (belly && y1 - y0 > 0.12) {                          // 배: 앞쪽 띠의 아래 절반만 밝은 색
+        float by1 = lerp(y0, y1 - r * 0.6, 0.85);
+        PVector e0 = projW(hole.x + cos(a0) * (br + 0.002), by1, hole.z + sin(a0) * (br + 0.002));
+        PVector e1 = projW(hole.x + cos(a1) * (br + 0.002), by1, hole.z + sin(a1) * (br + 0.002));
+        if (e0 != null && e1 != null) {
+          fill(215 * lit, 172 * lit, 125 * lit); stroke(215 * lit, 172 * lit, 125 * lit);
+          quad(p0.x, p0.y, p1.x, p1.y, e1.x, e1.y, e0.x, e0.y);
+        }
+      }
+    }
+    noStroke();
+    // 귀 (머리 뒤로 살짝): 머리보다 먼저
+    for (int s = -1; s <= 1; s += 2) {
+      PVector ed = PVector.add(PVector.mult(UP, 0.72), PVector.mult(side, s * 0.62)); ed.sub(PVector.mult(F3, 0.12)); ed.normalize();
+      PVector ec = PVector.add(c, PVector.mult(ed, r * 0.92));
+      shadedSphere(ec, r * 0.3, color(118, 76, 47));
+      shadedSphere(PVector.add(ec, PVector.mult(F3, r * 0.14)), r * 0.15, color(225, 145, 150));
+    }
+    shadedSphere(c, r, color(140, 92, 58));                    // 머리
+    // 주둥이 + 코
+    PVector sd = PVector.sub(F3, PVector.mult(UP, 0.3)); sd.normalize();
+    PVector sc = PVector.add(c, PVector.mult(sd, r * 0.7));
+    shadedSphere(sc, r * 0.44, color(228, 192, 150));
+    PVector nc = PVector.add(sc, PVector.add(PVector.mult(sd, r * 0.4), PVector.mult(UP, r * 0.1)));
+    shadedSphere(nc, r * 0.14, color(235, 100, 125));
+    // 앞니
+    PVector tp = projW(PVector.add(sc, PVector.add(PVector.mult(sd, r * 0.3), PVector.mult(UP, -r * 0.36))));
+    if (tp != null) {
+      float tw = r * 0.11 * tp.z, th = r * 0.2 * tp.z;
+      fill(255); stroke(180); strokeWeight(0.8);
+      rect(tp.x - tw, tp.y - th * 0.2, tw * 0.95, th);
+      rect(tp.x + tw * 0.05, tp.y - th * 0.2, tw * 0.95, th);
+      noStroke();
+    }
+    // 수염: 주둥이 옆에서 바깥으로
+    stroke(60, 40, 28, 190); strokeWeight(max(1, r * 0.03 * projW(c).z));
+    for (int s = -1; s <= 1; s += 2) {
+      for (int w = 0; w < 2; w++) {
+        PVector a = projW(PVector.add(sc, PVector.add(PVector.mult(side, s * r * 0.3), PVector.mult(UP, w == 0 ? r * 0.02 : -r * 0.1))));
+        PVector b = projW(PVector.add(sc, PVector.add(PVector.mult(side, s * r * 0.85), PVector.mult(UP, w == 0 ? r * 0.12 : -r * 0.18))));
+        if (a != null && b != null) line(a.x, a.y, b.x, b.y);
+      }
+    }
+    noStroke();
+    // 눈: 구 표면 위 두 점
+    for (int s = -1; s <= 1; s += 2) {
+      PVector ed = PVector.add(PVector.mult(F3, 0.8), PVector.add(PVector.mult(side, s * 0.4), PVector.mult(UP, 0.32))); ed.normalize();
+      PVector ep = projW(PVector.add(c, PVector.mult(ed, r * 0.96)));
+      if (ep == null) continue;
+      float e = r * ep.z;
+      if (whacked[i]) {
+        stroke(30); strokeWeight(max(1.5, e * 0.1));
+        line(ep.x - e * 0.13, ep.y - e * 0.13, ep.x + e * 0.13, ep.y + e * 0.13);
+        line(ep.x - e * 0.13, ep.y + e * 0.13, ep.x + e * 0.13, ep.y - e * 0.13);
+        noStroke();
+      } else {
+        fill(255); ellipse(ep.x, ep.y, e * 0.36, e * 0.4);
+        fill(25); ellipse(ep.x + e * 0.02, ep.y + e * 0.03, e * 0.22, e * 0.26);
+        fill(255); ellipse(ep.x - e * 0.04, ep.y - e * 0.05, e * 0.08, e * 0.08);
+      }
+    }
     if (whacked[i]) {                                        // 머리 위로 도는 별
+      PVector hp = projW(c);
+      float d = 2 * r * hp.z;
       for (int s = 0; s < 3; s++) {
         float a = millis() * 0.01 + s * TWO_PI / 3;
         star(hp.x + cos(a) * d * 0.55, hp.y - d * 0.62 + sin(a) * d * 0.14, d * 0.11);

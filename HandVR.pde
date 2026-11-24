@@ -8,7 +8,7 @@
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
-//  G : 두더지잡기 기계 놓기 → 한 번 더 = 15초 게임 시작 (프롬프트 "두더지잡기" / "두더지잡기 시작해줘" 와 같음)
+//  G : 두더지잡기 기계 놓기 → 한 번 더 = 30초 게임 시작 (벽의 START 버튼을 망치로 쳐도 시작) (프롬프트 "두더지잡기" / "두더지잡기 시작해줘" 와 같음)
 //  망치        : 바닥의 망치에 손을 대고 pinch = 집기, 들고 있을 때 다시 pinch = 내려놓기
 //                손을 빠르게 내리치면 망치가 내려찍으며 공을 때림 (Hammer.pde)
 //
@@ -86,6 +86,7 @@ void draw() {
   if (moleMachine != null) {                   // 두더지잡기: 두더지 오르내리기, 망치로 잡기, 공이 기계를 뚫지 않게
     moleMachine.update(dt);
     moleMachine.whack(hammer);
+    moleMachine.checkButton(hammer);           // 벽의 START 버튼
     moleMachine.collideBalls(balls);
   }
   for (Ball b : balls) {                       // 골 판정 + 공 회전
