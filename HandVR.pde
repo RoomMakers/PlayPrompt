@@ -8,6 +8,8 @@
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
+//  망치        : 바닥의 망치에 손을 대고 pinch = 집기, 들고 있을 때 다시 pinch = 내려놓기
+//                손을 빠르게 내리치면 망치가 내려찍으며 공을 때림 (Hammer.pde)
 //
 // 3D는 P3D 대신 직접 원근 투영(Render.pde)으로 그림 → Intel OpenGL 드라이버 크래시 없음.
 // 교재: 8장 좌표변환 / 10장 텍스트 / 11장 키보드·이벤트·이징·dist / 14장 응용(중력 파티클) / 6장 screenX 개념
@@ -18,6 +20,7 @@ ArrayList<Box> boxes = new ArrayList<Box>();
 ArrayList<Hoop> hoops = new ArrayList<Hoop>();
 ArrayList<Scoreboard> scoreboards = new ArrayList<Scoreboard>();
 Hand hand;
+Hammer hammer = new Hammer();   // 바닥에 놓인 망치 (집어서 휘두름)
 AgentLink agent;
 boolean moveF, moveB, moveL, moveR;
 boolean turnLeft, turnRight, lookUp, lookDown;
@@ -48,6 +51,7 @@ void resetScene() {
   hoops.clear();
   scoreboards.clear();
   resetScore();
+  hammer.reset();
   gravity = 9.8;
   balls.add(new Ball("red",     "red",     1.4, 1.2, 3.2, 0.22));
   balls.add(new Ball("blue",   "blue",   -1.5, 1.5, 3.6, 0.22));
@@ -60,7 +64,19 @@ void draw() {
   agent.update();
   player.update(dt);
   hand.update(dt);
-  hand.interact(balls, dt);
+  // 망치: 들고 있으면 휘두르기, 바닥의 망치에 손을 대고 pinch 하면 집기, 아니면 원래대로 공 집기
+  boolean pinchStart = hand.visible && hand.pinch && !hand.wasPinch;
+  if (hammer.held) {
+    if (hammer.wantsDrop(pinchStart)) hammer.drop();
+    else { hammer.update(dt); hammer.hit(balls); }
+    hand.wasPinch = hand.pinch;
+  } else if (pinchStart && hand.holding == null && hammer.canGrab()) {
+    hammer.pickUp();
+    hand.wasPinch = true;
+  } else {
+    hand.interact(balls, dt);
+  }
+  hammer.updateFloor(dt);
   for (Box x : boxes) x.update();
   for (Hoop h : hoops) h.update();
   for (int i = balls.size() - 1; i >= 0; i--) balls.get(i).update(dt);

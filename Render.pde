@@ -59,6 +59,7 @@ class Drawable {
   Drawable(float d, Ball b, Box x, boolean h) { depth = d; ball = b; box = x; isHand = h; }
   Drawable(float d, Box x, int part) { depth = d; box = x; this.part = part; }
   Hoop hoop;                    // 농구대: part 0 = 받침대·기둥·백보드, 1 = 림·그물 뒤쪽 절반, 2 = 앞쪽 절반
+  boolean isHammer = false;     // 망치 (Hammer.pde)
 }
 
 Drawable hoopPart(float depth, Hoop h, int part) {
@@ -88,20 +89,27 @@ void drawObjects() {
     list.add(hoopPart(rc - 0.2, h, 2));
   }
   list.add(new Drawable(player.toCamera(hand.pos.x, hand.pos.y, hand.pos.z).z, null, null, true));
+  PVector hm = hammer.center();
+  Drawable hd = new Drawable(player.toCamera(hm.x, hm.y, hm.z).z, null, null, false);
+  hd.isHammer = true;
+  list.add(hd);
   list.sort((p, q) -> Float.compare(q.depth, p.depth));   // 먼 것부터 (painter's algorithm)
 
   // 그림자 먼저 (깊이감)
   noStroke();
   for (Ball b : balls) drawShadow(b.pos, b.r, b.pos.y);
   if (hand.visible) drawShadow(hand.pos, hand.HAND_R, hand.pos.y);
+  hammer.drawShadow();
 
   for (Drawable d : list) {
     if (d.isHand) { if (hand.holding == null) drawHand(); }
+    else if (d.isHammer) hammer.draw();
     else if (d.hoop != null) { if (d.part == 0) drawHoopStructure(d.hoop); else drawHoopRim(d.hoop, d.part == 1); }
     else if (d.box != null) { if (d.part == 0) drawBox(d.box); else drawBin(d.box, d.part); }
     else drawBall(d.ball);
   }
   if (hand.holding != null) drawHand();   // 들고 있을 땐 손가락이 공을 덮도록 맨 위에
+  hammer.drawSparks();                    // 때린 자리 번쩍임은 맨 위에
 }
 
 // MediaPipe 21개 관절 연결 (뼈대)
@@ -381,7 +389,9 @@ void drawHUD() {
   textSize(14);
   textAlign(LEFT, TOP);
   String mode = hand.tracked ? "HAND: webcam tracker" : (mouseHand ? "HAND: mouse (M = off)" : "HAND: none (show your hand / M = mouse hand)");
-  text(mode + "    pinch: " + (hand.pinch ? "YES" : "no") + (hand.holding != null ? "   holding" : ""), 14, 12);
+  String hammerText = hammer.held ? "   HAMMER: holding (pinch = put down)  hits " + hammer.hits
+                                  : (hammer.canGrab() ? "   HAMMER: pinch to pick up" : "");
+  text(mode + "    pinch: " + (hand.pinch ? "YES" : "no") + (hand.holding != null ? "   holding" : "") + hammerText, 14, 12);
   text("WASD move   <- -> turn   up/down look   R reset   Enter = AI prompt   " + int(frameRate) + " fps", 14, 32);
   // 중앙 크로스헤어
   stroke(255, 90); strokeWeight(1);
