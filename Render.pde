@@ -60,6 +60,7 @@ class Drawable {
   Drawable(float d, Box x, int part) { depth = d; box = x; this.part = part; }
   Hoop hoop;                    // 농구대: part 0 = 받침대·기둥·백보드, 1 = 림·그물 뒤쪽 절반, 2 = 앞쪽 절반
   boolean isHammer = false;     // 망치 (Hammer.pde)
+  boolean isMole = false;       // 두더지잡기 기계 (MoleMachine.pde)
 }
 
 Drawable hoopPart(float depth, Hoop h, int part) {
@@ -93,6 +94,12 @@ void drawObjects() {
   Drawable hd = new Drawable(player.toCamera(hm.x, hm.y, hm.z).z, null, null, false);
   hd.isHammer = true;
   list.add(hd);
+  if (moleMachine != null) {      // 기계 뒤쪽 모서리 깊이로: 기계 위에 있는 망치·공은 기계보다 나중에 그려진다
+    MoleMachine m = moleMachine;
+    Drawable md = new Drawable(player.toCamera(m.x, m.TOP_H, m.z + m.D / 2).z, null, null, false);
+    md.isMole = true;
+    list.add(md);
+  }
   list.sort((p, q) -> Float.compare(q.depth, p.depth));   // 먼 것부터 (painter's algorithm)
 
   // 그림자 먼저 (깊이감)
@@ -104,6 +111,7 @@ void drawObjects() {
   for (Drawable d : list) {
     if (d.isHand) { if (hand.holding == null) drawHand(); }
     else if (d.isHammer) hammer.draw();
+    else if (d.isMole) moleMachine.draw();
     else if (d.hoop != null) { if (d.part == 0) drawHoopStructure(d.hoop); else drawHoopRim(d.hoop, d.part == 1); }
     else if (d.box != null) { if (d.part == 0) drawBox(d.box); else drawBin(d.box, d.part); }
     else drawBall(d.ball);

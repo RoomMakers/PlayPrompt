@@ -96,6 +96,14 @@ class AgentLink implements Runnable {
     JSONObject sc = new JSONObject();
     sc.setInt("goals", goals); sc.setInt("shots", shots); sc.setInt("streak", streak);
     st.setJSONObject("score", sc);
+    if (moleMachine != null) {                 // 두더지잡기 기계 (없으면 키 자체가 없음)
+      JSONObject mm = new JSONObject();
+      mm.setFloat("x", moleMachine.x); mm.setFloat("z", moleMachine.z);
+      mm.setBoolean("playing", moleMachine.playing);
+      mm.setInt("score", moleMachine.score);
+      mm.setFloat("time_left", moleMachine.timeLeft());
+      st.setJSONObject("mole_machine", mm);
+    }
     st.setFloat("gravity", gravity);
     return st;
   }
@@ -198,6 +206,13 @@ class AgentLink implements Runnable {
       String wall = a.getString("wall", "");
       for (int i = scoreboards.size() - 1; i >= 0; i--)
         if (wall.length() == 0 || scoreboards.get(i).wall.equals(wall)) scoreboards.remove(i);
+    } else if (op.equals("add_mole_machine")) {          // 두더지잡기 기계 놓기 (MoleMachine.pde)
+      placeMoleMachine(a.getFloat("x", 0), a.getFloat("z", 3.3));
+    } else if (op.equals("start_mole_game")) {           // 15초 게임 시작 (기계가 없으면 먼저 놓음)
+      if (moleMachine == null) placeMoleMachine(0, 3.3);
+      moleMachine.start();
+    } else if (op.equals("remove_mole_machine")) {
+      moleMachine = null;
     } else if (op.equals("reset_score")) {
       resetScore();
     } else if (op.equals("shoot")) {

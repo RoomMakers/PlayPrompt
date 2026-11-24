@@ -21,6 +21,7 @@ B            농구공 하나 (테스트용)   F  가장 가까운 농구공 슛
 M            마우스 손 (테스트용)      R  리셋
 망치         바닥의 망치에 손을 대고 엄지+검지 = 집기 (손을 펴도 계속 들고 있음), 다시 엄지+검지 = 내려놓기
              손을 빠르게 내리치면 망치가 앞으로 넘어가며 공을 때림 (Hammer.pde)
+G            두더지잡기 기계 놓기 → 한 번 더 누르면 15초 게임 시작 (테스트용, 아래 명령과 같음)
 
 에이전트에게 할 수 있는 말 (예)
 -------------------------------
@@ -35,6 +36,8 @@ M            마우스 손 (테스트용)      R  리셋
 점수판 왼쪽 벽에 만들어줘 / 오른쪽 벽에 점수판 / 점수 초기화 / 점수판 치워줘
   (농구대·점수판은 프롬프트로만 생김. 농구대가 없으면 슛은 안 함)
   (농구공을 손으로 집어 농구대 쪽 위로 던지면 림 쪽으로 살짝 보정됨: Hoop.pde 의 SHOT_ASSIST)
+두더지잡기 / 두더지잡기 시작해줘 / 두더지잡기 치워줘
+  (두더지잡기 = 기계가 나타남, 시작 = 15초 동안 두더지가 올라옴. 망치로 위에서 내리치면 +1점, 간판에 점수·남은 시간)
 
 손으로 공을 옮기면 (TAB 으로 자동 재배치를 켰을 때만, 농구공은 제외)
   - 자리를 지정했던 공 → 에이전트가 제자리로 되돌림
@@ -60,6 +63,7 @@ Hoop.pde    농구대 (림·백보드·그물 충돌, 골 판정, 슛 궤도)
 Scoreboard.pde 벽 점수판 (골·슛·성공률·연속 골)
 Hand.pde     손 추적 수신, 집기/던지기       Render.pde  원근 투영 렌더러, 손/공/상자 그리기
 Hammer.pde   바닥의 큰 망치: 집기/내려놓기, 휘두르기, 공 때리기 (두더지 잡기 준비)
+MoleMachine.pde 두더지잡기 기계 (구멍 9개, 15초 게임, 망치로 잡기, 점수 간판)
 Agent.pde    입력창, 에이전트와 통신, 행동 적용
 ai/hand_server.py    MediaPipe 손 추적 → UDP 8770
 ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 UDP 8771, 에이전트→스케치 UDP 8772)
@@ -68,4 +72,4 @@ ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 
   move, create_ball, remove, surround(공 주변 장애물), add_box(속이 찬 장애물),
   add_container(공을 담는 통), put_in(공을 통에 넣기),
   add_hoop(농구대), remove_hoop, shoot(농구대로 슛),
-  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, clear_boxes, set_color, set_gravity, reset
+  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, add_mole_machine(두더지잡기 기계), start_mole_game, remove_mole_machine, clear_boxes, set_color, set_gravity, reset

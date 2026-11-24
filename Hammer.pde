@@ -69,7 +69,7 @@ class Hammer {
 
   // 손이 바닥의 망치 손잡이와 화면상 겹치고, 앞뒤 거리도 비슷하면 집을 수 있음
   boolean canGrab() {
-    if (held || !hand.visible || grip.y > 0.01) return false;
+    if (held || !hand.visible || grip.y > groundAt(grip.x, grip.z) + 0.01) return false;
     PVector hc = player.toCamera(hand.pos.x, hand.pos.y, hand.pos.z);
     PVector hs = project(hc);
     if (hs == null) return false;
@@ -110,12 +110,13 @@ class Hammer {
     return held && pinchStart && millis() - heldAt > 400;
   }
 
-  // 떨어지는 중이면 중력으로 바닥까지
+  // 떨어지는 중이면 중력으로 바닥까지 (두더지 기계 위면 기계 윗면까지)
   void updateFloor(float dt) {
-    if (held || grip.y <= 0) return;
+    float g = groundAt(grip.x, grip.z);
+    if (held || grip.y <= g) return;
     fallV += gravity * dt;
-    grip.y = max(grip.y - fallV * dt, 0);
-    if (grip.y == 0) fallV = 0;
+    grip.y = max(grip.y - fallV * dt, g);
+    if (grip.y == g) fallV = 0;
   }
 
   // ---------------------------------------------------------------- 들고 있을 때
@@ -146,7 +147,7 @@ class Hammer {
     face = PVector.sub(PVector.mult(fwd, cos(swing)), PVector.mult(up, sin(swing)));   // 손잡이와 직각
     prevHead.set(head);
     head = PVector.add(hand.pos, PVector.mult(dir, HANDLE_LEN));
-    head.y = max(head.y, HEAD_SIDE);                  // 머리가 바닥을 뚫고 들어가지 않게
+    head.y = max(head.y, groundAt(head.x, head.z) + HEAD_SIDE);   // 머리가 바닥·두더지 기계를 뚫고 들어가지 않게
     if (!ready) { prevHead.set(head); ready = true; }
     headVel = PVector.sub(head, prevHead).div(max(dt, 1e-3));
   }

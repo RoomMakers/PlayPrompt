@@ -57,6 +57,7 @@ CLAUDE_CODE_TIMEOUT = 60
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
 X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
 Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
+MOLE_Z = 3.3                       # default whack-a-mole machine spot (centre), in front of the player
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
 
@@ -151,6 +152,7 @@ def expand(actions, state):
     radius = {i: float(b.get("r", 0.22)) for i, b in balls.items()}
     kinds = {i: b.get("kind", "plain") for i, b in balls.items()}
     hoops = len(state.get("hoops", []))
+    mole = bool(state.get("mole_machine"))                                # a whack-a-mole machine exists
     n_shot = 0
     created = set()                                                       # balls made in this plan: shoot after they land
     n_put = 0                                                             # put_in so far: each one starts later
@@ -204,6 +206,19 @@ def expand(actions, state):
         elif op == "remove_hoop":
             out.append({"op": "remove_hoop"})
             hoops = 0
+        elif op == "add_mole_machine":
+            out.append({"op": "add_mole_machine",
+                        "x": round(clamp(float(a.get("x", 0)), -ROOM_W + 0.9, ROOM_W - 0.9), 2),
+                        "z": round(clamp(float(a.get("z", MOLE_Z)), 1.8, ROOM_D - 0.8), 2)})
+            mole = True
+        elif op == "start_mole_game":
+            if not mole:                                                  # no machine yet: put one down first
+                out.append({"op": "add_mole_machine", "x": 0, "z": MOLE_Z})
+                mole = True
+            out.append({"op": "start_mole_game"})
+        elif op == "remove_mole_machine":
+            out.append({"op": "remove_mole_machine"})
+            mole = False
         elif op == "add_scoreboard":
             wall = a.get("wall") if a.get("wall") in ("left", "right", "back") else "left"
             sb = {"op": "add_scoreboard", "wall": wall}
@@ -268,6 +283,7 @@ def expand(actions, state):
         elif op == "reset":
             bins.clear()
             hoops = 0
+            mole = False
             out.append({"op": "reset"})
     return out
 
@@ -300,6 +316,8 @@ W_BASKETBALL = ["농구공", "농구고", "basketball"]
 W_SCOREBOARD = ["점수판", "스코어보드", "전광판", "scoreboard"]
 W_SCORE_RESET = ["점수 초기화", "점수 리셋", "점수 0", "점수 지워", "reset score"]
 W_SHOOT = ["슛", "던져", "쏴", "골 넣", "shoot"]
+W_MOLE = ["두더지", "mole", "whack"]
+W_START = ["시작", "스타트", "해보자", "게임 하자", "start", "play"]
 
 
 def has(text, words):
@@ -391,6 +409,17 @@ class RuleBrain:
                 self.reset()
                 actions.append({"op": "reset"})
                 said.append("처음 상태로 되돌렸어요")
+            elif has(clause, W_MOLE):
+                if has(clause, W_REMOVE):
+                    actions.append({"op": "remove_mole_machine"})
+                    said.append("두더지잡기 기계를 치웠어요")
+                elif has(clause, W_START):
+                    actions.append({"op": "start_mole_game"})
+                    said.append("두더지잡기 시작! 15초 동안 망치로 두더지를 잡아보세요")
+                else:
+                    actions.append({"op": "add_mole_machine", "x": X_CENTER if x is None else x,
+                                    "z": MOLE_Z if z is None else z})
+                    said.append("두더지잡기 기계를 놓았어요. '두더지잡기 시작해줘' 라고 하면 시작해요")
             elif has(clause, W_SCOREBOARD):
                 wall = ("right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else
                         "back" if has(clause, ["뒤", "뒷벽", "정면", "앞벽", "back", "front"]) else "left")
@@ -632,6 +661,12 @@ You change the room only by calling the apply_actions tool once. Available ops:
                                            leave it out to place it next to the hoop. One per wall (a new one replaces it).
   remove_scoreboard {{wall?}}              remove the scoreboard on that wall, or all of them
   reset_score {{}}                         set goals / shots / streak back to 0
+  add_mole_machine {{x?, z?}}              a whack-a-mole machine (waist-high box with 9 holes). Default x=0, z={MOLE_Z}
+                                           (right in front of the player). One per room; a new one replaces it.
+                                           When the user just says "두더지잡기" (whack-a-mole), put the machine down.
+  start_mole_game {{}}                     start a 15-second whack-a-mole game: moles pop up and the user hits them with
+                                           the hammer. If there is no machine it is put down first. "시작" = start.
+  remove_mole_machine {{}}                 remove the whack-a-mole machine
   set_color   {{id, color}}
   set_gravity {{value}}                    9.8 is normal
   reset       {{}}
@@ -666,7 +701,9 @@ TOOL = {
                         "op": {"type": "string", "enum": ["move", "create_ball", "remove", "surround", "add_box",
                                                           "add_container", "put_in", "add_hoop", "remove_hoop",
                                                           "shoot", "add_scoreboard", "remove_scoreboard",
-                                                          "reset_score", "clear_boxes", "set_color", "set_gravity", "reset"]},
+                                                          "reset_score", "add_mole_machine", "start_mole_game",
+                                                          "remove_mole_machine", "clear_boxes", "set_color",
+                                                          "set_gravity", "reset"]},
                         "id": {"type": "string"}, "color": {"type": "string"},
                         "x": {"type": "number"}, "z": {"type": "number"}, "r": {"type": "number"},
                         "w": {"type": "number"}, "h": {"type": "number"}, "d": {"type": "number"},
@@ -691,6 +728,7 @@ def compact_state(state):
         "hoops": [{"x": round(h["x"], 2), "z": round(h["z"], 2)} for h in state.get("hoops", [])],
         "scoreboards": [{"wall": s.get("wall"), "pos": round(s.get("pos", 0), 2)} for s in state.get("scoreboards", [])],
         "score": state.get("score", {}),
+        **({"mole_machine": state["mole_machine"]} if state.get("mole_machine") else {}),
         "boxes": [dict({"x": round(b["x"], 2), "z": round(b["z"], 2), "tag": b.get("tag", "")},
                        **({"open": True, "w": round(b.get("w", 1.2), 2), "d": round(b.get("d", 1.2), 2)}
                           if b.get("open") else {}))
