@@ -57,7 +57,7 @@ CLAUDE_CODE_TIMEOUT = 60
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
 X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
 Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
-MOLE_Z = 3.3                       # default whack-a-mole machine spot (centre), in front of the player
+MOLE_WALLS = ("back", "left", "right")   # whack-a-mole machine stands against a wall (default back, left of the hoop)
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
 
@@ -207,13 +207,16 @@ def expand(actions, state):
             out.append({"op": "remove_hoop"})
             hoops = 0
         elif op == "add_mole_machine":
-            out.append({"op": "add_mole_machine",
-                        "x": round(clamp(float(a.get("x", 0)), -ROOM_W + 0.9, ROOM_W - 0.9), 2),
-                        "z": round(clamp(float(a.get("z", MOLE_Z)), 1.8, ROOM_D - 0.8), 2)})
+            wall = a.get("wall") if a.get("wall") in MOLE_WALLS else "back"
+            mm = {"op": "add_mole_machine", "wall": wall}
+            if isinstance(a.get("pos"), (int, float)):                    # along the wall: x for back, z for left/right
+                mm["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 0.95, ROOM_W - 0.95) if wall == "back"
+                                  else clamp(float(a["pos"]), 1.8, ROOM_D - 0.95), 2)
+            out.append(mm)
             mole = True
         elif op == "start_mole_game":
             if not mole:                                                  # no machine yet: put one down first
-                out.append({"op": "add_mole_machine", "x": 0, "z": MOLE_Z})
+                out.append({"op": "add_mole_machine", "wall": "back"})
                 mole = True
             out.append({"op": "start_mole_game"})
         elif op == "remove_mole_machine":
@@ -417,9 +420,11 @@ class RuleBrain:
                     actions.append({"op": "start_mole_game"})
                     said.append("두더지잡기 시작! 15초 동안 망치로 두더지를 잡아보세요")
                 else:
-                    actions.append({"op": "add_mole_machine", "x": X_CENTER if x is None else x,
-                                    "z": MOLE_Z if z is None else z})
-                    said.append("두더지잡기 기계를 놓았어요. '두더지잡기 시작해줘' 라고 하면 시작해요")
+                    wall = ("left" if has(clause, ["왼쪽", "좌측", "왼편", "left"]) else
+                            "right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else "back")
+                    wall_ko = {"left": "왼쪽", "right": "오른쪽", "back": "뒤쪽"}[wall]
+                    actions.append({"op": "add_mole_machine", "wall": wall})
+                    said.append(f"{wall_ko} 벽에 두더지잡기 기계를 놓았어요. '두더지잡기 시작해줘' 라고 하면 시작해요")
             elif has(clause, W_SCOREBOARD):
                 wall = ("right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else
                         "back" if has(clause, ["뒤", "뒷벽", "정면", "앞벽", "back", "front"]) else "left")
@@ -661,8 +666,10 @@ You change the room only by calling the apply_actions tool once. Available ops:
                                            leave it out to place it next to the hoop. One per wall (a new one replaces it).
   remove_scoreboard {{wall?}}              remove the scoreboard on that wall, or all of them
   reset_score {{}}                         set goals / shots / streak back to 0
-  add_mole_machine {{x?, z?}}              a whack-a-mole machine (waist-high box with 9 holes). Default x=0, z={MOLE_Z}
-                                           (right in front of the player). One per room; a new one replaces it.
+  add_mole_machine {{wall?, pos?}}         a whack-a-mole arcade machine (waist-high, 9 holes, light-up sign) standing
+                                           against a wall: wall "back" (default, left of the hoop), "left" or "right".
+                                           pos = centre along the wall (x for back, z for left/right); leave it out
+                                           for the default spot. One per room; a new one replaces it.
                                            When the user just says "두더지잡기" (whack-a-mole), put the machine down.
   start_mole_game {{}}                     start a 15-second whack-a-mole game: moles pop up and the user hits them with
                                            the hammer. If there is no machine it is put down first. "시작" = start.

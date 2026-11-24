@@ -158,7 +158,7 @@ void keyPressed() {
   if (isKey(66, 'b', 'ㅠ')) spawnBasketball();
   if (isKey(70, 'f', 'ㄹ')) shootNearest();
   if (isKey(71, 'g', 'ㅎ')) {                   // 두더지잡기 (테스트용): 기계가 없으면 놓고, 있으면 시작
-    if (moleMachine == null) placeMoleMachine(0, 3.3);
+    if (moleMachine == null) placeMoleMachine("back", Float.NaN);
     else moleMachine.start();
   }
 }

@@ -96,7 +96,8 @@ void drawObjects() {
   list.add(hd);
   if (moleMachine != null) {      // 기계 뒤쪽 모서리 깊이로: 기계 위에 있는 망치·공은 기계보다 나중에 그려진다
     MoleMachine m = moleMachine;
-    Drawable md = new Drawable(player.toCamera(m.x, m.TOP_H, m.z + m.D / 2).z, null, null, false);
+    PVector back = m.L(0, m.TOP_H, m.D / 2);
+    Drawable md = new Drawable(player.toCamera(back.x, back.y, back.z).z, null, null, false);
     md.isMole = true;
     list.add(md);
   }
