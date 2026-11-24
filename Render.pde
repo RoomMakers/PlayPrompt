@@ -398,9 +398,10 @@ void drawHUD() {
   textSize(14);
   textAlign(LEFT, TOP);
   String mode = hand.tracked ? "HAND: webcam tracker" : (mouseHand ? "HAND: mouse (M = off)" : "HAND: none (show your hand / M = mouse hand)");
-  String hammerText = hammer.held ? "   HAMMER: holding (pinch = put down)  hits " + hammer.hits
-                                  : (hammer.canGrab() ? "   HAMMER: pinch to pick up" : "");
-  text(mode + "    pinch: " + (hand.pinch ? "YES" : "no") + (hand.holding != null ? "   holding" : "") + hammerText, 14, 12);
+  String hammerText = hammer.held ? "   HAMMER: holding (open hand = put down)  hits " + hammer.hits
+                                  : (hammer.canGrab() ? "   HAMMER: make a fist to pick up" : "");
+  text(mode + "    pinch: " + (hand.pinch ? "YES" : "no") + "   fist: " + (hand.fist ? "YES" : "no") + " (" + hand.folded + "/4)"
+       + (hand.holding != null ? "   holding" : "") + hammerText, 14, 12);
   text("WASD move   <- -> turn   up/down look   R reset   Enter = AI prompt   " + int(frameRate) + " fps", 14, 32);
   // 중앙 크로스헤어
   stroke(255, 90); strokeWeight(1);

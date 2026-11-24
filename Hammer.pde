@@ -1,7 +1,7 @@
 // 망치: 바닥에 놓여 있다가 손으로 집어서 휘두르는 큰 망치 (두더지 잡기 준비 단계)
 //
-//  바닥의 망치에 손을 대고 엄지+검지(pinch)  → 망치를 집음 (손을 펴도 계속 들고 있음)
-//  들고 있는 동안 한 번 더 pinch               → 그 자리 바닥에 내려놓음
+//  바닥의 망치에 손을 대고 주먹을 쥠          → 망치를 집음 (주먹 판단은 Hand.pde 의 updateFist)
+//  주먹을 쥔 채로 휘두르기, 손을 펴면           → 그 자리 바닥에 내려놓음
 //  손을 빠르게 내리치면 망치가 앞으로 넘어가며 내려찍고, 머리가 공에 닿으면 머리 속도만큼 튕겨냄
 //  손이 카메라에서 1.5초 넘게 사라지면 망치를 떨어뜨림
 //
@@ -105,9 +105,9 @@ class Hammer {
     println("[HandVR] hammer dropped at x=" + nf(grip.x, 0, 2) + " z=" + nf(grip.z, 0, 2) + "  (hits " + hits + ")");
   }
 
-  // 들고 있는 동안 한 번 더 pinch = 내려놓기 (집은 직후 0.4초는 무시)
-  boolean wantsDrop(boolean pinchStart) {
-    return held && pinchStart && millis() - heldAt > 400;
+  // 손을 펴면 내려놓기 (집은 직후 0.4초는 무시. 손이 안 보일 땐 update() 의 1.5초 규칙을 따름)
+  boolean wantsDrop() {
+    return held && hand.visible && !hand.fist && millis() - heldAt > 400;
   }
 
   // 떨어지는 중이면 중력으로 바닥까지 (두더지 기계 위면 기계 윗면까지)

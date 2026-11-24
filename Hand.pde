@@ -21,6 +21,8 @@ class Hand implements Runnable {
   PVector vel = new PVector();
   float screenR;                    // 화면상 반지름 (렌더용)
   boolean pinch = false, wasPinch = false;
+  boolean fist = false, wasFist = false;   // 주먹 (망치 잡기용). 아래 updateFist() 참고
+  int folded = 0, fistFrames = 0, openFrames = 0;
   Ball holding = null;
   // 최근 속도 기록 (던질 때 "놓는 순간"이 아니라 직전 최고 속도를 씀)
   PVector[] velHistory = new PVector[10];
@@ -96,7 +98,8 @@ class Hand implements Runnable {
     } else {
       nx = mouseX / (float) width; ny = mouseY / (float) height;
       depth = mouseDepthM;
-      pinch = mousePressed;
+      pinch = mousePressed && mouseButton == LEFT;    // 마우스 손: 왼쪽 클릭 = pinch, 오른쪽 클릭 = 주먹
+      fist = mousePressed && mouseButton == RIGHT;
     }
     // 시야 안 좌표 (화면 가로/세로 폭이 depth에 비례하므로 depth를 곱한다)
     float r = (nx - 0.5) * depth * 1.2;
@@ -112,6 +115,8 @@ class Hand implements Runnable {
     } else {
       jointsReady = false;
     }
+    if (tracked && rj != null) updateFist(rj);
+    if (fist) pinch = false;                // 주먹은 pinch 로 치지 않음 (공은 그대로 엄지+검지로 집기)
 
     prev.set(pos);
     float easing = tracked ? 0.35 : 0.5;    // 11.2 이징
@@ -122,6 +127,25 @@ class Hand implements Runnable {
     vel = PVector.sub(pos, prev).div(max(dt, 1e-3));  // pmouse 개념: 이전 위치와의 차 = 속도
     velHistory[velIndex] = vel.copy();
     velIndex = (velIndex + 1) % velHistory.length;
+  }
+
+  // 주먹 판단: 검지~새끼 네 손가락 끝이 가운데 마디(PIP)보다 손목에 더 가까우면 "접힌 손가락".
+  // 3개 이상 접히면 주먹. 쥘 때는 3프레임 연속, 펼 때는 손이 펴진 상태(접힌 손가락 1개 이하)가
+  // 18프레임(약 0.3초) 이어져야 바뀐다 → 빠르게 휘두르다 인식이 잠깐 흔들려도 망치를 놓치지 않음.
+  // 관절 좌표는 640×480 화면 기준 0..1 이라 x 에 4/3 을 곱해 가로세로 비율을 맞춘다.
+  void updateFist(float[] lm) {
+    folded = 0;
+    float wx = lm[0] * 4 / 3.0, wy = lm[1];
+    int[][] fingers = { {6, 8}, {10, 12}, {14, 16}, {18, 20} };   // {가운데 마디, 손가락 끝}
+    for (int[] f : fingers) {
+      float dPip = dist(wx, wy, lm[f[0] * 2] * 4 / 3.0, lm[f[0] * 2 + 1]);
+      float dTip = dist(wx, wy, lm[f[1] * 2] * 4 / 3.0, lm[f[1] * 2 + 1]);
+      if (dTip < dPip * 1.05) folded++;
+    }
+    if (folded >= 3)      { fistFrames++; openFrames = 0; }
+    else if (folded <= 1) { openFrames++; fistFrames = 0; }
+    if (!fist && fistFrames >= 3)  fist = true;
+    if (fist && openFrames >= 18)  fist = false;
   }
 
   // 최근 N프레임 중 가장 빨랐던 속도 (던지기용). 앞뒤(z) 성분은 노이즈가 커서 살짝 눌러줌

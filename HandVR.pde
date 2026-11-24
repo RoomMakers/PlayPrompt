@@ -9,7 +9,7 @@
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
 //  G : 두더지잡기 기계 놓기 → 한 번 더 = 30초 게임 시작 (벽의 START 버튼을 망치로 쳐도 시작) (프롬프트 "두더지잡기" / "두더지잡기 시작해줘" 와 같음)
-//  망치        : 바닥의 망치에 손을 대고 pinch = 집기, 들고 있을 때 다시 pinch = 내려놓기
+//  망치        : 바닥의 망치에 손을 대고 주먹 쥐기 = 집기, 주먹을 쥔 채 휘두르기, 손 펴기 = 내려놓기 (마우스 손: 오른쪽 클릭)
 //                손을 빠르게 내리치면 망치가 내려찍으며 공을 때림 (Hammer.pde)
 //
 // 3D는 P3D 대신 직접 원근 투영(Render.pde)으로 그림 → Intel OpenGL 드라이버 크래시 없음.
@@ -66,18 +66,20 @@ void draw() {
   agent.update();
   player.update(dt);
   hand.update(dt);
-  // 망치: 들고 있으면 휘두르기, 바닥의 망치에 손을 대고 pinch 하면 집기, 아니면 원래대로 공 집기
-  boolean pinchStart = hand.visible && hand.pinch && !hand.wasPinch;
+  // 망치: 바닥의 망치에 손을 대고 주먹을 쥐면 집기, 주먹을 쥐고 있는 동안 휘두르기, 손을 펴면 내려놓기.
+  //       망치와 상관없을 땐 원래대로 엄지+검지로 공 집기
+  boolean fistStart = hand.visible && hand.fist && !hand.wasFist;
   if (hammer.held) {
-    if (hammer.wantsDrop(pinchStart)) hammer.drop();
+    if (hammer.wantsDrop()) hammer.drop();
     else { hammer.update(dt); hammer.hit(balls); }
     hand.wasPinch = hand.pinch;
-  } else if (pinchStart && hand.holding == null && hammer.canGrab()) {
+  } else if (fistStart && hand.holding == null && hammer.canGrab()) {
     hammer.pickUp();
-    hand.wasPinch = true;
+    hand.wasPinch = hand.pinch;
   } else {
     hand.interact(balls, dt);
   }
+  hand.wasFist = hand.fist;
   hammer.updateFloor(dt);
   for (Box x : boxes) x.update();
   for (Hoop h : hoops) h.update();
