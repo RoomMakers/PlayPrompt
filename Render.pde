@@ -24,27 +24,520 @@ void line3D(float x1, float y1, float z1, float x2, float y2, float z2) {
   line(pa.x, pa.y, pb.x, pb.y);
 }
 
+// ============================================================== 방 테마 (겉모습만 바뀜)
+//  "우주 분위기로 바꿔줘" / "게임방 배경으로 바꿔줘" / "기본 배경으로" → 에이전트 op: set_theme {theme}
+//  T 키 (테스트용) = 기본 → 우주 → 게임방. 방 크기·물체·게임은 그대로이고 배경, 바닥 격자, 벽 선, 장식만 바뀐다
+//  default : 지금까지의 회색 방
+//  space   : 검은 우주. 색색의 별(반짝임), 성운 4개, 나선 은하, 혜성, 별똥별, 고리 행성·지구·줄무늬 거대 행성·붉은 행성·달,
+//            방 밖을 천천히 도는 소행성. 별·행성은 아주 멀리 있어서 걸어도 안 따라옴
+//  game    : 어두운 보라 방. 네온 격자, 벽의 네온 띠, 네온 글자(HIGH SCORE, PRESS START, 1UP, INSERT COIN), 게임패드·번개·하트·별·도형,
+//            천장 네온 사각형, 바닥 네온 원, 천장 테두리 전구, 뒷벽 GAME ROOM 간판과 흐르는 화살표
+
+String theme = "default";
+
+void setTheme(String t) {
+  if (!t.equals("space") && !t.equals("game")) t = "default";
+  theme = t;
+}
+
+void drawBackdrop() {
+  if (theme.equals("space")) drawSpaceSky();
+  else if (theme.equals("game")) background(16, 8, 30);
+  else background(24, 26, 32);
+}
+
+// ---------------------------------------------------------------- 우주
+final int STAR_N = 750;
+final float SKY_DIST = 200;              // 별·행성까지 거리 (m). 플레이어를 따라다녀서 무한히 먼 것처럼 보임
+float[] starX, starY, starZ, starSize, starPhase;
+color[] starC;
+float[] galX, galY, galA;                // 나선 은하의 점 (은하 평면 좌표), 밝기
+int shootStart = -100000, nextShoot = 3000;
+PVector shootFrom = new PVector(), shootDir = new PVector();
+
+void initStars() {                       // 하늘 전체(구)에 고르게 흩어진 방향들 (9장 배열)
+  starX = new float[STAR_N]; starY = new float[STAR_N]; starZ = new float[STAR_N];
+  starSize = new float[STAR_N]; starPhase = new float[STAR_N]; starC = new color[STAR_N];
+  for (int i = 0; i < STAR_N; i++) {
+    float y = random(-1, 1), a = random(TWO_PI), r = sqrt(1 - y * y);
+    starX[i] = r * cos(a); starY[i] = y; starZ[i] = r * sin(a);
+    starSize[i] = random(1) < 0.08 ? random(2.6, 3.8) : random(1.0, 2.2);
+    starPhase[i] = random(TWO_PI);
+    float k = random(1);                 // 별 색: 대부분 흰색, 가끔 푸른 별·노란 별·붉은 별
+    starC[i] = k < 0.7 ? color(225, 230, 255) : k < 0.82 ? color(160, 190, 255) : k < 0.94 ? color(255, 230, 170) : color(255, 160, 140);
+  }
+  // 나선 은하: 팔 두 개를 따라 점을 뿌림
+  int n = 260;
+  galX = new float[n]; galY = new float[n]; galA = new float[n];
+  for (int i = 0; i < n; i++) {
+    float t = random(1), arm = (i % 2) * PI;
+    float ang = arm + t * 3.2 * PI + random(-0.35, 0.35);
+    float rad = 0.08 + t + random(-0.06, 0.06);
+    galX[i] = rad * cos(ang); galY[i] = rad * sin(ang);
+    galA[i] = (1 - t) * 0.8 + 0.2;
+  }
+}
+
+// 방향 (dx, dy, dz) 으로 아주 먼 곳의 월드 좌표
+PVector skyPoint(float dx, float dy, float dz, float dist) {
+  return new PVector(player.x + dx * dist, player.EYE + dy * dist, player.z + dz * dist);
+}
+PVector skyDir(float dx, float dy, float dz) { return new PVector(dx, dy, dz).normalize(); }
+
+void drawSpaceSky() {
+  background(4, 5, 14);
+  if (starX == null) initStars();
+  // 성운: 크고 옅은 원을 겹쳐 뿌연 빛
+  noStroke();
+  drawGlowCloud(skyDir(0.25, 0.45, 0.86), 38, color(120, 60, 210));
+  drawGlowCloud(skyDir(-0.8, 0.1, -0.55), 32, color(40, 110, 200));
+  drawGlowCloud(skyDir(0.9, -0.15, 0.3), 30, color(210, 70, 140));
+  drawGlowCloud(skyDir(-0.3, 0.8, -0.5), 34, color(60, 170, 170));
+  // 별 (반짝임 = sin)
+  for (int i = 0; i < STAR_N; i++) {
+    PVector p = projW(skyPoint(starX[i], starY[i], starZ[i], SKY_DIST));
+    if (p == null || p.x < -5 || p.x > width + 5 || p.y < -5 || p.y > height + 5) continue;
+    float tw = 0.65 + 0.35 * sin(millis() * 0.003 + starPhase[i]);
+    fill(starC[i], 255 * tw);
+    ellipse(p.x, p.y, starSize[i], starSize[i]);
+  }
+  drawGalaxy(skyDir(0.12, 0.45, 0.88), 16);
+  drawShootingStar();
+  drawComet(skyDir(0.32, 0.5, 0.8), skyDir(1, 0.35, 0.1));
+  // 행성들 (MoleMachine.pde 의 shadedSphere 로 명암). 앞쪽 하늘
+  drawRingedPlanet(skyDir(-0.42, 0.26, 0.87), 12, color(222, 170, 110));
+  drawEarth(skyDir(0.48, 0.12, 0.87), 5.5);
+  // 옆·뒤쪽 하늘 (고개를 돌리면 보임)
+  drawGasGiant(skyDir(-0.38, 0.28, -0.88), 17);                                          // 뒤
+  PVector red = skyDir(0.42, 0.42, -0.8);
+  shadedSphere(skyPoint(red.x, red.y, red.z, SKY_DIST), 3.6, color(215, 90, 60));          // 뒤: 붉은 행성
+  drawMoon(skyDir(0.97, 0.18, 0.1), 6);                                                  // 오른쪽: 달
+  drawRingedPlanet(skyDir(-0.96, 0.22, -0.1), 5, color(150, 200, 220));                  // 왼쪽: 고리 있는 얼음 행성
+  drawAsteroids();
+}
+
+// 나선 은하: 은하 평면을 비스듬히 눕혀서 점으로 그림
+void drawGalaxy(PVector dir, float size) {
+  PVector c = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector u = dir.cross(new PVector(0, 1, 0)); u.normalize();
+  PVector v = u.cross(dir); v.normalize();
+  PVector pc = projW(c);
+  if (pc == null) return;
+  noStroke();
+  for (int k = 0; k < 4; k++) { fill(255, 230, 200, 30 - k * 6); ellipse(pc.x, pc.y, size * pc.z * (0.35 + k * 0.15), size * pc.z * (0.18 + k * 0.07)); }
+  for (int i = 0; i < galX.length; i++) {
+    float gx = galX[i] * size, gy = galY[i] * size * 0.42;        // 0.42 = 기울어져서 납작하게 보임
+    PVector p = projW(c.x + u.x * gx + v.x * gy, c.y + u.y * gx + v.y * gy, c.z + u.z * gx + v.z * gy);
+    if (p == null) continue;
+    fill(200, 210, 255, 200 * galA[i]);
+    ellipse(p.x, p.y, 1.8, 1.8);
+  }
+}
+
+// 혜성: 밝은 머리 + 옅어지는 꼬리
+void drawComet(PVector dir, PVector tail) {
+  PVector head = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector ph = projW(head);
+  if (ph == null) return;
+  PVector side = tail.cross(dir); side.normalize();
+  for (int i = -6; i <= 6; i++) {
+    PVector end = PVector.add(head, PVector.mult(tail, 26 - abs(i) * 1.5));
+    end.add(PVector.mult(side, i * 0.7));
+    PVector pe = projW(end);
+    if (pe == null) continue;
+    stroke(170, 220, 255, 70 - abs(i) * 9); strokeWeight(2);
+    line(ph.x, ph.y, pe.x, pe.y);
+  }
+  noStroke();
+  fill(200, 240, 255, 80); ellipse(ph.x, ph.y, 16, 16);
+  fill(255); ellipse(ph.x, ph.y, 6, 6);
+}
+
+// 지구 같은 행성: 파란 바다 + 초록 대륙 + 흰 구름 + 대기 빛
+void drawEarth(PVector dir, float r) {
+  PVector c = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector p = projW(c);
+  if (p == null) return;
+  float R = r * p.z;
+  noStroke();
+  fill(110, 180, 255, 40); ellipse(p.x, p.y, R * 2.4, R * 2.4);
+  shadedSphere(c, r, color(50, 110, 220));
+  float sh = millis() * 0.00002 * R;                     // 대륙이 아주 천천히 돎
+  fill(70, 160, 80, 220);
+  ellipse(p.x - R * 0.3 + sh % (R * 0.2), p.y - R * 0.2, R * 0.55, R * 0.4);
+  ellipse(p.x + R * 0.25, p.y + R * 0.25, R * 0.45, R * 0.55);
+  ellipse(p.x - R * 0.05, p.y + R * 0.45, R * 0.3, R * 0.2);
+  fill(255, 255, 255, 150);
+  ellipse(p.x + R * 0.1, p.y - R * 0.45, R * 0.7, R * 0.14);
+  ellipse(p.x - R * 0.35, p.y + R * 0.1, R * 0.4, R * 0.1);
+}
+
+// 줄무늬 거대 행성 (목성처럼)
+void drawGasGiant(PVector dir, float r) {
+  PVector c = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector p = projW(c);
+  if (p == null) return;
+  float R = r * p.z;
+  shadedSphere(c, r, color(205, 160, 120));
+  color[] bands = { color(170, 110, 80), color(235, 205, 165), color(185, 125, 90), color(225, 190, 150), color(160, 100, 75) };
+  for (int i = 0; i < bands.length; i++) {
+    float y = (-0.6 + i * 0.3) * R, half = sqrt(max(0, R * R - y * y)) * 0.97;
+    stroke(bands[i], 130); strokeWeight(R * 0.11);
+    line(p.x - half + R * 0.06, p.y + y, p.x + half - R * 0.06, p.y + y);
+  }
+  noStroke();
+  fill(200, 90, 60, 200); ellipse(p.x + R * 0.3, p.y + R * 0.32, R * 0.32, R * 0.17);   // 큰 붉은 점
+}
+
+// 달: 회색 + 크레이터
+void drawMoon(PVector dir, float r) {
+  PVector c = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector p = projW(c);
+  if (p == null) return;
+  float R = r * p.z;
+  shadedSphere(c, r, color(185, 185, 190));
+  noStroke();
+  float[][] cr = { {-0.3, -0.25, 0.28}, {0.25, 0.1, 0.2}, {-0.05, 0.4, 0.16}, {0.35, -0.35, 0.12}, {-0.45, 0.2, 0.1} };
+  for (float[] k : cr) {
+    fill(120, 120, 128, 170); ellipse(p.x + k[0] * R, p.y + k[1] * R, k[2] * R * 2, k[2] * R * 1.7);
+    fill(215, 215, 220, 120); ellipse(p.x + k[0] * R - k[2] * R * 0.25, p.y + k[1] * R - k[2] * R * 0.25, k[2] * R, k[2] * R * 0.7);
+  }
+}
+
+// 소행성: 방 바깥 가까운 곳에서 천천히 도는 돌덩이 (멀리 있는 별과 달리 걸으면 위치가 바뀌어 보임)
+void drawAsteroids() {
+  float[][] rocks = { {14, 2.5, 0.9, 0}, {18, -2, 1.3, 1.1}, {22, 6, 1.6, 2.3}, {16, 4, 0.7, 3.0}, {25, -4, 1.9, 4.0},
+                      {19, 1, 1.0, 4.9}, {15, 7, 0.8, 5.6}, {23, 3, 1.4, 0.6} };
+  for (float[] k : rocks) {
+    float a = k[3] + millis() * 0.00003 * (30 / k[0]);
+    PVector c = new PVector(k[0] * cos(a), k[1], ROOM_D / 2 + k[0] * sin(a));
+    shadedSphere(c, k[2], color(130, 115, 100));
+  }
+}
+
+void drawGlowCloud(PVector dir, float r, color c) {
+  PVector p = projW(skyPoint(dir.x, dir.y, dir.z, SKY_DIST));
+  if (p == null) return;
+  for (int k = 0; k < 6; k++) {
+    float rr = r * p.z * (1 - k * 0.14);
+    fill(red(c), green(c), blue(c), 9 + k * 3);
+    ellipse(p.x + k * rr * 0.06, p.y - k * rr * 0.04, rr * 2.2, rr * 1.5);
+  }
+}
+
+void drawRingedPlanet(PVector dir, float r, color base) {
+  PVector c = skyPoint(dir.x, dir.y, dir.z, SKY_DIST);
+  PVector cc = player.toCamera(c.x, c.y, c.z);
+  if (cc.z < NEAR) return;
+  PVector u = new PVector(0.95, 0.22, 0.25), v = new PVector(-0.12, 0.36, 0.28);   // 기울어진 고리 평면
+  int N = 64;
+  PVector[] ring = new PVector[N + 1];
+  float[] ringZ = new float[N + 1];
+  for (int i = 0; i <= N; i++) {
+    float a = TWO_PI * i / N;
+    PVector w = PVector.add(c, PVector.add(PVector.mult(u, r * 1.9 * cos(a)), PVector.mult(v, r * 1.9 * sin(a))));
+    PVector cw = player.toCamera(w.x, w.y, w.z);
+    ringZ[i] = cw.z;
+    ring[i] = project(cw);
+  }
+  drawRingHalf(ring, ringZ, cc.z, true);      // 행성 뒤쪽 고리
+  shadedSphere(c, r, base);
+  drawRingHalf(ring, ringZ, cc.z, false);     // 행성 앞쪽 고리
+}
+
+void drawRingHalf(PVector[] ring, float[] ringZ, float centerZ, boolean back) {
+  for (int i = 0; i < ring.length - 1; i++) {
+    if (ring[i] == null || ring[i + 1] == null) continue;
+    if ((ringZ[i] > centerZ) != back) continue;
+    stroke(235, 210, 160, 90); strokeWeight(7);
+    line(ring[i].x, ring[i].y, ring[i + 1].x, ring[i + 1].y);
+    stroke(250, 230, 190, 200); strokeWeight(2);
+    line(ring[i].x, ring[i].y, ring[i + 1].x, ring[i + 1].y);
+  }
+  noStroke();
+}
+
+// 별똥별: 3~7초마다 하나가 0.8초 동안 하늘을 가로지름
+void drawShootingStar() {
+  if (millis() > nextShoot) {
+    shootStart = millis();
+    nextShoot = millis() + int(random(3000, 7000));
+    float yaw = player.yaw + random(-0.7, 0.7);           // 지금 보는 쪽 하늘에
+    shootFrom.set(sin(yaw), random(0.2, 0.55), cos(yaw));
+    shootFrom.normalize();
+    shootDir.set(random(-1, 1), random(-0.5, -0.2), random(-0.3, 0.3));
+    shootDir.normalize();
+  }
+  float t = (millis() - shootStart) / 800.0;
+  if (t > 1) return;
+  PVector head = PVector.add(shootFrom, PVector.mult(shootDir, 0.35 * t));
+  PVector tail = PVector.add(shootFrom, PVector.mult(shootDir, max(0, 0.35 * t - 0.12)));
+  PVector ph = projW(skyPoint(head.x, head.y, head.z, SKY_DIST)), pt = projW(skyPoint(tail.x, tail.y, tail.z, SKY_DIST));
+  if (ph == null || pt == null) return;
+  float fade = sin(t * PI);
+  stroke(255, 255, 255, 200 * fade); strokeWeight(2);
+  line(pt.x, pt.y, ph.x, ph.y);
+  noStroke(); fill(255, 255, 255, 255 * fade);
+  ellipse(ph.x, ph.y, 4, 4);
+}
+
+// ---------------------------------------------------------------- 게임방 (네온)
+final color NEON_PINK = #FF3CB4, NEON_CYAN = #28E1FF, NEON_YELLOW = #FFE646;   // (255,60,180) (40,225,255) (255,230,70)
+
+// 네온 선: 굵고 옅은 빛 + 가늘고 밝은 심
+void neonLine(float x1, float y1, float z1, float x2, float y2, float z2, color c, float w, float glow) {
+  stroke(c, 40 * glow); strokeWeight(w * 5);
+  line3D(x1, y1, z1, x2, y2, z2);
+  stroke(c, 230 * glow); strokeWeight(w);
+  line3D(x1, y1, z1, x2, y2, z2);
+}
+
+// 벽 위의 네온 도형. pts = {벽을 따라가는 좌표, 높이} 목록, wall = left / right / back
+void neonShape(String wall, float[][] pts, color c, float glow) {
+  for (int i = 0; i < pts.length; i++) {
+    float[] a = pts[i], b = pts[(i + 1) % pts.length];
+    PVector pa = wallPoint(wall, a[0], a[1]), pb = wallPoint(wall, b[0], b[1]);
+    neonLine(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, c, 2.5, glow);
+  }
+}
+
+PVector wallPoint(String wall, float along, float h) {
+  if (wall.equals("left"))  return new PVector(-ROOM_W + 0.01, h, along);
+  if (wall.equals("right")) return new PVector(ROOM_W - 0.01, h, along);
+  return new PVector(along, h, ROOM_D - 0.01);
+}
+
+// 방 안에서 그 벽을 바라볼 때의 "오른쪽" 방향 (글자를 왼쪽→오른쪽으로 쓰는 방향)
+PVector wallRight(String wall) {
+  if (wall.equals("left"))  return new PVector(0, 0, 1);
+  if (wall.equals("right")) return new PVector(0, 0, -1);
+  return new PVector(1, 0, 0);
+}
+// 그 벽에서 방 안쪽을 향하는 방향
+PVector wallInward(String wall) {
+  if (wall.equals("left"))  return new PVector(1, 0, 0);
+  if (wall.equals("right")) return new PVector(-1, 0, 0);
+  return new PVector(0, 0, -1);
+}
+
+float[][] circlePts(float ca, float ch, float r, int n) {
+  float[][] p = new float[n][2];
+  for (int i = 0; i < n; i++) { p[i][0] = ca + r * cos(TWO_PI * i / n); p[i][1] = ch + r * sin(TWO_PI * i / n); }
+  return p;
+}
+
+// 네온 글자 (선으로 된 글꼴). 글자 칸은 가로 2 × 세로 4, 선분 {x1, y1, x2, y2} 목록
+float[] glyph(char c) {
+  switch (c) {
+    case 'A': return new float[] {0,0,0,3, 0,3,1,4, 1,4,2,3, 2,3,2,0, 0,2,2,2};
+    case 'C': return new float[] {2,4,0,4, 0,4,0,0, 0,0,2,0};
+    case 'E': return new float[] {2,4,0,4, 0,4,0,0, 0,0,2,0, 0,2,1.5,2};
+    case 'G': return new float[] {2,4,0,4, 0,4,0,0, 0,0,2,0, 2,0,2,2, 2,2,1,2};
+    case 'H': return new float[] {0,0,0,4, 2,0,2,4, 0,2,2,2};
+    case 'I': return new float[] {1,0,1,4, 0,4,2,4, 0,0,2,0};
+    case 'L': return new float[] {0,4,0,0, 0,0,2,0};
+    case 'N': return new float[] {0,0,0,4, 0,4,2,0, 2,0,2,4};
+    case 'O': return new float[] {0,0,2,0, 2,0,2,4, 2,4,0,4, 0,4,0,0};
+    case 'P': return new float[] {0,0,0,4, 0,4,2,4, 2,4,2,2, 2,2,0,2};
+    case 'R': return new float[] {0,0,0,4, 0,4,2,4, 2,4,2,2, 2,2,0,2, 0,2,2,0};
+    case 'S': return new float[] {2,4,0,4, 0,4,0,2, 0,2,2,2, 2,2,2,0, 2,0,0,0};
+    case 'T': return new float[] {0,4,2,4, 1,4,1,0};
+    case 'U': return new float[] {0,4,0,0, 0,0,2,0, 2,0,2,4};
+    case 'V': return new float[] {0,4,1,0, 1,0,2,4};
+    case 'Y': return new float[] {0,4,1,2, 2,4,1,2, 1,2,1,0};
+    case '1': return new float[] {0.4,3,1,4, 1,4,1,0, 0.3,0,1.7,0};
+  }
+  return new float[0];                                   // 빈칸 등
+}
+
+// 벽에 네온 글자 쓰기: along = 첫 글자 왼쪽 아래 위치, h = 글자 높이(m)
+void neonText(String wall, String s, float along, float baseY, float h, color c, float glow) {
+  PVector o = wallPoint(wall, along, baseY), r = wallRight(wall);
+  float sc = h / 4;
+  for (int i = 0; i < s.length(); i++) {
+    float[] g = glyph(s.charAt(i));
+    float ox = i * 3 * sc;
+    for (int k = 0; k + 3 < g.length; k += 4) {
+      float ax = ox + g[k] * sc, ay = g[k + 1] * sc, bx = ox + g[k + 2] * sc, by = g[k + 3] * sc;
+      neonLine(o.x + r.x * ax, o.y + ay, o.z + r.z * ax, o.x + r.x * bx, o.y + by, o.z + r.z * bx, c, 2, glow);
+    }
+  }
+}
+
+// 네온 게임패드 (둥근 몸통 + 십자키 + 버튼 두 개)
+void drawNeonGamepad(String wall, float ca, float ch, float glow) {
+  float[][] body = new float[28][2];
+  for (int i = 0; i < 28; i++) {                         // 가로로 긴 둥근 몸통 (위는 납작, 아래 양쪽 손잡이)
+    float t = TWO_PI * i / 28;
+    float x = 0.62 * cos(t), y = 0.3 * sin(t);
+    if (sin(t) < 0) y *= 1 + 0.6 * abs(cos(t));           // 아래쪽 손잡이 부분을 늘림
+    body[i][0] = ca + x; body[i][1] = ch + y;
+  }
+  neonShape(wall, body, NEON_CYAN, glow);
+  // 십자키 (게임패드 왼쪽)
+  float dx = ca - 0.3, dy = ch + 0.02, s = 0.06, l = 0.15;
+  float[][] cross = { {dx - s, dy + l}, {dx + s, dy + l}, {dx + s, dy + s}, {dx + l, dy + s}, {dx + l, dy - s}, {dx + s, dy - s},
+                      {dx + s, dy - l}, {dx - s, dy - l}, {dx - s, dy - s}, {dx - l, dy - s}, {dx - l, dy + s}, {dx - s, dy + s} };
+  neonShape(wall, cross, NEON_PINK, glow);
+  // 버튼 두 개 (게임패드 오른쪽)
+  neonShape(wall, circlePts(ca + 0.24, ch + 0.08, 0.06, 12), NEON_YELLOW, glow);
+  neonShape(wall, circlePts(ca + 0.38, ch - 0.04, 0.06, 12), NEON_PINK, glow);
+}
+
+void drawGameRoom() {
+  float pulse = 0.85 + 0.15 * sin(millis() * 0.004);
+  // 고장 난 네온처럼 가끔 한 번씩 깜빡
+  float flicker = (millis() / 90) % 47 == 0 ? 0.35 : 1;
+  // 바닥 격자: 분홍·하늘색 번갈아
+  for (int i = -int(ROOM_W); i <= ROOM_W; i++)
+    neonLine(i, 0, 0, i, 0, ROOM_D, i % 2 == 0 ? NEON_PINK : NEON_CYAN, 1.2, 0.55 * pulse);
+  for (int k = 0; k <= ROOM_D; k++)
+    neonLine(-ROOM_W, 0, k, ROOM_W, 0, k, k % 2 == 0 ? NEON_CYAN : NEON_PINK, 1.2, 0.55 * pulse);
+  // 방 모서리 + 천장 테두리 + 벽 아래 띠
+  float[][] corners = { {-ROOM_W, 0}, {ROOM_W, 0}, {ROOM_W, ROOM_D}, {-ROOM_W, ROOM_D} };
+  for (int i = 0; i < 4; i++) {
+    float[] c = corners[i], n = corners[(i + 1) % 4];
+    neonLine(c[0], 0, c[1], c[0], ROOM_H, c[1], NEON_CYAN, 2, pulse);
+    neonLine(c[0], ROOM_H, c[1], n[0], ROOM_H, n[1], NEON_PINK, 2, pulse);
+    neonLine(c[0], 0.08, c[1], n[0], 0.08, n[1], NEON_PINK, 2, pulse);
+  }
+  // 옆벽 가운데 높이의 두 줄 네온 띠
+  for (String w : new String[] {"left", "right"}) {
+    PVector a = wallPoint(w, 0, 1.05), b = wallPoint(w, ROOM_D, 1.05);
+    neonLine(a.x, a.y, a.z, b.x, b.y, b.z, NEON_CYAN, 1.5, pulse);
+    neonLine(a.x, a.y + 0.12, a.z, b.x, b.y + 0.12, b.z, NEON_PINK, 1.5, pulse);
+  }
+  // ---- 왼쪽 벽: HIGH SCORE 글자, 게임패드, 번개 (점수판 자리 z 4.6~6.4 는 비워 둠)
+  neonText("left", "HIGH SCORE", 1.0, 3.05, 0.42, NEON_CYAN, pulse);
+  drawNeonGamepad("left", 2.4, 1.95, pulse);
+  float[][] bolt = { {6.9, 3.0}, {7.5, 3.0}, {7.2, 2.4}, {7.6, 2.4}, {6.8, 1.4}, {7.05, 2.1}, {6.65, 2.1} };
+  neonShape("left", bolt, NEON_YELLOW, pulse * flicker);
+  // ---- 오른쪽 벽: PRESS START 글자(깜빡임), 하트, 별, 세모·동그라미
+  boolean blinkOn = (millis() / 600) % 2 == 0;
+  neonText("right", "PRESS START", 7.2, 3.05, 0.42, NEON_YELLOW, blinkOn ? pulse : 0.25);
+  float[][] heart = new float[24][2];
+  for (int i = 0; i < 24; i++) {                       // 하트 곡선 (sin, cos 로 그린 모양)
+    float t = TWO_PI * i / 24;
+    heart[i][0] = 6.4 - 0.032 * 16 * pow(sin(t), 3);
+    heart[i][1] = 2.05 + 0.032 * (13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t));
+  }
+  neonShape("right", heart, NEON_PINK, pulse);
+  float[][] star = new float[10][2];
+  for (int i = 0; i < 10; i++) {
+    float a = -HALF_PI + TWO_PI * i / 10 + millis() * 0.0004, rr = i % 2 == 0 ? 0.55 : 0.23;   // 천천히 돎
+    star[i][0] = 4.4 + rr * cos(a);
+    star[i][1] = 2.05 - rr * sin(a);
+  }
+  neonShape("right", star, NEON_YELLOW, pulse);
+  float[][] tri = { {2.9, 1.6}, {2.3, 1.6}, {2.6, 2.15} };
+  neonShape("right", tri, NEON_CYAN, pulse);
+  neonShape("right", circlePts(1.7, 1.88, 0.27, 20), NEON_PINK, pulse);
+  // ---- 천장: 가운데 네온 사각형 두 겹 + 대각선 (위를 보면 보임)
+  for (int k = 0; k < 2; k++) {
+    float m = 1.2 + k * 0.9;
+    float[][] ring = { {-ROOM_W + m, m}, {ROOM_W - m, m}, {ROOM_W - m, ROOM_D - m}, {-ROOM_W + m, ROOM_D - m} };
+    for (int i = 0; i < 4; i++) {
+      float[] a = ring[i], b = ring[(i + 1) % 4];
+      neonLine(a[0], ROOM_H - 0.01, a[1], b[0], ROOM_H - 0.01, b[1], k == 0 ? NEON_PINK : NEON_CYAN, 2, pulse);
+    }
+  }
+  // 천장 가운데 원 + 바퀴살 (천천히 돎)
+  for (int i = 0; i < 32; i++) {
+    float a1 = TWO_PI * i / 32, a2 = TWO_PI * (i + 1) / 32;
+    neonLine(1.0 * cos(a1), ROOM_H - 0.01, 4 + 1.0 * sin(a1), 1.0 * cos(a2), ROOM_H - 0.01, 4 + 1.0 * sin(a2), NEON_YELLOW, 2, pulse);
+  }
+  for (int i = 0; i < 8; i++) {
+    float a = TWO_PI * i / 8 + millis() * 0.0005;
+    neonLine(1.0 * cos(a), ROOM_H - 0.01, 4 + 1.0 * sin(a), 2.0 * cos(a), ROOM_H - 0.01, 4 + 2.0 * sin(a), i % 2 == 0 ? NEON_PINK : NEON_CYAN, 1.5, pulse);
+  }
+  // 천장 대각선
+  neonLine(-ROOM_W, ROOM_H - 0.01, 0, -1.0, ROOM_H - 0.01, 3, NEON_CYAN, 1.2, 0.6 * pulse);
+  neonLine(ROOM_W, ROOM_H - 0.01, 0, 1.0, ROOM_H - 0.01, 3, NEON_CYAN, 1.2, 0.6 * pulse);
+  neonLine(-ROOM_W, ROOM_H - 0.01, ROOM_D, -1.0, ROOM_H - 0.01, 5, NEON_CYAN, 1.2, 0.6 * pulse);
+  neonLine(ROOM_W, ROOM_H - 0.01, ROOM_D, 1.0, ROOM_H - 0.01, 5, NEON_CYAN, 1.2, 0.6 * pulse);
+  // ---- 바닥 가운데 네온 원 (댄스 무대처럼 숨 쉬듯 커졌다 작아짐)
+  float rr = 1.3 + 0.08 * sin(millis() * 0.003);
+  for (int i = 0; i < 40; i++) {
+    float a1 = TWO_PI * i / 40, a2 = TWO_PI * (i + 1) / 40;
+    neonLine(rr * cos(a1), 0.01, 4 + rr * sin(a1), rr * cos(a2), 0.01, 4 + rr * sin(a2), NEON_YELLOW, 1.8, 0.8 * pulse);
+  }
+  // ---- 천장 테두리를 따라 도는 전구 (오락기 간판 불빛처럼 차례로 켜짐)
+  noStroke();
+  int step = (millis() / 120) % 3;
+  for (int i = 0; i < 4; i++) {
+    float[] c = corners[i], n = corners[(i + 1) % 4];
+    float len = dist(c[0], c[1], n[0], n[1]);
+    int count = int(len / 0.4);
+    for (int j = 0; j < count; j++) {
+      float t = (j + 0.5) / count;
+      PVector bp = projW(lerp(c[0], n[0], t) * 0.995, ROOM_H - 0.18, lerp(c[1], n[1], t) * 0.998 + 0.01);
+      if (bp == null) continue;
+      boolean on = (j + i) % 3 == step;
+      float s = max(2, 0.07 * bp.z);
+      fill(on ? color(255, 240, 160) : color(120, 70, 40), on ? 255 : 160);
+      ellipse(bp.x, bp.y, s, s);
+      if (on) { fill(255, 220, 120, 50); ellipse(bp.x, bp.y, s * 3, s * 3); }
+    }
+  }
+  // 뒷벽 간판: 네온 테두리 + GAME ROOM 글자 (농구대 백보드보다 위)
+  float[][] frame = { {-1.7, 3.05}, {1.7, 3.05}, {1.7, 3.8}, {-1.7, 3.8} };
+  neonShape("back", frame, NEON_CYAN, pulse);
+  PVector p = projW(0, 3.42, ROOM_D - 0.01);
+  if (p != null) {
+    textAlign(CENTER, CENTER);
+    textSize(max(1, 0.42 * p.z));
+    for (int k = 3; k >= 1; k--) {                     // 번지는 빛
+      fill(NEON_PINK, 45 * flicker);
+      text("GAME ROOM", p.x + k * 1.5, p.y);
+      text("GAME ROOM", p.x - k * 1.5, p.y);
+    }
+    fill(255, 200, 240, 255 * flicker);
+    text("GAME ROOM", p.x, p.y);
+    // 간판 양옆의 흐르는 화살표 >>>  <<<
+    for (int k = 0; k < 3; k++) {
+      float g = ((millis() / 200 + k) % 3 == 0) ? 1 : 0.35;
+      float ox = 1.95 + k * 0.32;
+      float[][] rArrow = { {ox, 3.62}, {ox + 0.2, 3.42}, {ox, 3.22} };
+      float[][] lArrow = { {-ox, 3.62}, {-ox - 0.2, 3.42}, {-ox, 3.22} };
+      for (float[][] ar : new float[][][] {rArrow, lArrow})
+        for (int i = 0; i < 2; i++) {
+          PVector a = wallPoint("back", ar[i][0], ar[i][1]), b = wallPoint("back", ar[i + 1][0], ar[i + 1][1]);
+          neonLine(a.x, a.y, a.z, b.x, b.y, b.z, NEON_YELLOW, 2.5, g * pulse);
+        }
+    }
+    // 오른쪽 위 구석: 1UP, INSERT COIN (깜빡)
+    neonText("back", "1UP", 2.7, 2.55, 0.3, NEON_PINK, pulse);
+    if ((millis() / 500) % 2 == 0) neonText("back", "INSERT COIN", 1.45, 0.9, 0.2, NEON_CYAN, pulse);
+    textAlign(LEFT, BASELINE);
+  }
+  noStroke();
+}
+
+// ---------------------------------------------------------------- 방 (테마에 따라)
 void drawRoom() {
+  if (theme.equals("game")) { drawGameRoom(); return; }
+  boolean space = theme.equals("space");
   // 바닥 격자 (4장 반복 규칙)
   strokeWeight(1);
+  color gridC = space ? color(50, 70, 130, 170) : color(58, 62, 78);       // 우주: 유리 바닥처럼 옅은 파란 격자
   for (int i = -int(ROOM_W); i <= ROOM_W; i++) {
-    stroke(i == 0 ? color(90, 100, 130) : color(58, 62, 78));
+    stroke(i == 0 ? (space ? color(110, 150, 240, 200) : color(90, 100, 130)) : gridC);
     line3D(i, 0, 0, i, 0, ROOM_D);
   }
   for (int k = 0; k <= ROOM_D; k++) {
-    stroke(58, 62, 78);
+    stroke(gridC);
     line3D(-ROOM_W, 0, k, ROOM_W, 0, k);
   }
   // 벽 테두리 + 천장 모서리
-  stroke(110, 118, 150); strokeWeight(2);
+  stroke(space ? color(130, 170, 255, 150) : color(110, 118, 150)); strokeWeight(2);
   float[][] corners = { {-ROOM_W, 0}, {ROOM_W, 0}, {ROOM_W, ROOM_D}, {-ROOM_W, ROOM_D} };
   for (int i = 0; i < 4; i++) {
     float[] c = corners[i], n = corners[(i + 1) % 4];
     line3D(c[0], 0, c[1], c[0], ROOM_H, c[1]);
     line3D(c[0], ROOM_H, c[1], n[0], ROOM_H, n[1]);
   }
-  // 정면 벽에 포스터 느낌의 사각형 하나 (기준점 역할). 농구대가 있으면 겹쳐 보여서 안 그림
-  if (hoops.size() > 0) return;
+  // 정면 벽에 포스터 느낌의 사각형 하나 (기준점 역할). 농구대가 있으면 겹쳐 보여서 안 그림. 우주에선 안 그림
+  if (hoops.size() > 0 || space || findWindow("back") != null) return;   // 창문을 달면 그 자리는 창문
   stroke(200, 80, 70); strokeWeight(3);
   line3D(-1, 1.2, ROOM_D, 1, 1.2, ROOM_D);
   line3D(1, 1.2, ROOM_D, 1, 2.4, ROOM_D);

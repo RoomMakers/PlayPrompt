@@ -60,6 +60,7 @@ Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
 MOLE_WALLS = ("back", "left", "right")   # whack-a-mole machine stands against a wall (default back, left of the hoop)
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
+THEMES = ("default", "space", "game")      # room look: 기본 / 우주 / 게임방 (Render.pde drawBackdrop)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -283,6 +284,22 @@ def expand(actions, state):
             out.append({"op": "set_color", "id": a["id"], "color": a["color"]})
         elif op == "set_gravity":
             out.append({"op": "set_gravity", "value": clamp(float(a.get("value", 9.8)), 0.0, 30.0)})
+        elif op == "add_window":
+            wall = a.get("wall") if a.get("wall") in ("back", "left", "right") else "back"
+            w = {"op": "add_window", "wall": wall}
+            if isinstance(a.get("pos"), (int, float)):                    # along the wall: x for back, z for left/right
+                w["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 1.2, ROOM_W - 1.2) if wall == "back"
+                                 else clamp(float(a["pos"]), 1.2, ROOM_D - 1.2), 2)
+            out.append(w)
+        elif op in ("open_window", "close_window"):
+            w = {"op": op, "side": a.get("side") if a.get("side") in ("left", "right", "both") else "both"}
+            if a.get("wall") in ("back", "left", "right"):
+                w["wall"] = a["wall"]
+            out.append(w)
+        elif op == "remove_window":
+            out.append({"op": "remove_window", "wall": a.get("wall") if a.get("wall") in ("back", "left", "right") else ""})
+        elif op == "set_theme" and a.get("theme") in THEMES:               # only the look of the room changes
+            out.append({"op": "set_theme", "theme": a["theme"]})
         elif op == "reset":
             bins.clear()
             hoops = 0
@@ -321,6 +338,14 @@ W_SCORE_RESET = ["점수 초기화", "점수 리셋", "점수 0", "점수 지워
 W_SHOOT = ["슛", "던져", "쏴", "골 넣", "shoot"]
 W_MOLE = ["두더지", "mole", "whack"]
 W_START = ["시작", "스타트", "해보자", "게임 하자", "start", "play"]
+W_THEME = ["배경", "분위기", "테마", "느낌", "theme", "background", "mood"]
+W_SPACE = ["우주", "은하", "행성", "space", "galaxy"]
+W_GAME = ["게임방", "게임 방", "게임장", "오락실", "피시방", "pc방", "arcade", "game room", "gameroom", "네온"]
+W_DEFAULT = ["기본", "원래", "처음", "보통", "default"]
+W_WINDOW = ["창문", "window"]
+W_OPEN = ["열어", "열기", "열고", "열자", "열어줘", "열려", "open"]
+W_CLOSE = ["닫아", "닫기", "닫고", "닫자", "닫아줘", "close", "shut"]
+THEME_KO = {"default": "기본", "space": "우주", "game": "게임방"}
 
 
 def has(text, words):
@@ -338,7 +363,7 @@ def split_clauses(text):
             for i in range(m.start(2), m.end()):
                 chars[i] = "|"
     t = "".join(chars)
-    for verb in ("만들고", "세우고", "세워고", "놓고", "달고", "넣고", "만들어서", "세워서", "놓아서", "달아서", "해서"):
+    for verb in ("만들고", "세우고", "세워고", "놓고", "달고", "넣고", "바꾸고", "열고", "닫고", "설치하고", "만들어서", "세워서", "놓아서", "달아서", "바꿔서", "해서"):
         t = t.replace(verb + " ", verb + "|")                   # '농구대 만들고 공 만들어서 슛해줘' -> 3 steps
     parts = re.split(r"\||,|\.|;|그리고|다음에|다음|하고|\bthen\b|\band\b", t)
     return [p.strip() for p in parts if p.strip()]
@@ -395,6 +420,7 @@ class RuleBrain:
         low = text.lower()
         new_bb = []                                   # basketballs created earlier in this sentence
         hoop_count = len(state.get("hoops", []))
+        last_window = False
 
         for clause in split_clauses(low):
             colors = find_colors(clause)
@@ -405,7 +431,39 @@ class RuleBrain:
             for _, color, _ in colors:
                 targets += [i for i in self.ids_for(color, state) if i not in targets]
 
-            if has(clause, W_SCORE_RESET):
+            window_clause = has(clause, W_WINDOW) or (last_window and (has(clause, W_OPEN) or has(clause, W_CLOSE)))
+            last_window = window_clause                   # "창문 달고 열어줘": 두 번째 조각도 창문 이야기
+            if window_clause:
+                # "창문 설치해줘" / "그 네모칸에 창문 달아줘" / "왼쪽 창문 열어줘" / "창문 닫아줘" / "창문 치워줘"
+                side = ("left" if has(clause, ["왼쪽 창", "왼쪽 짝", "왼쪽만", "왼짝", "left"]) else
+                        "right" if has(clause, ["오른쪽 창", "오른쪽 짝", "오른쪽만", "오른짝", "right"]) else "both")
+                side_ko = {"left": "왼쪽 ", "right": "오른쪽 ", "both": ""}[side]
+                wall = ("left" if has(clause, ["왼쪽 벽", "왼벽", "좌측 벽"]) else
+                        "right" if has(clause, ["오른쪽 벽", "오른벽", "우측 벽"]) else None)
+                if has(clause, W_REMOVE):
+                    actions.append({"op": "remove_window", "wall": wall or ""})
+                    said.append("창문을 치웠어요")
+                elif has(clause, W_OPEN):
+                    actions.append(dict({"op": "open_window", "side": side}, **({"wall": wall} if wall else {})))
+                    said.append(f"{side_ko}창문을 열었어요")
+                elif has(clause, W_CLOSE):
+                    actions.append(dict({"op": "close_window", "side": side}, **({"wall": wall} if wall else {})))
+                    said.append(f"{side_ko}창문을 닫았어요")
+                else:
+                    wall = wall or "back"
+                    actions.append({"op": "add_window", "wall": wall})
+                    said.append(("정면 벽 네모칸" if wall == "back" else {"left": "왼쪽 벽", "right": "오른쪽 벽"}[wall])
+                                + "에 창문을 달았어요. 손잡이를 집어 옆으로 당기거나 '창문 열어줘' 라고 하면 열려요")
+            elif has(clause, W_SPACE) or has(clause, W_GAME) or has(clause, W_THEME):
+                # "우주 분위기로 바꿔줘" / "게임방 배경으로" / "기본 배경으로": only the look of the room changes
+                theme = ("space" if has(clause, W_SPACE) else "game" if has(clause, W_GAME) else
+                         "default" if has(clause, W_DEFAULT) else None)
+                if theme:
+                    actions.append({"op": "set_theme", "theme": theme})
+                    said.append(f"방을 {THEME_KO[theme]} 분위기로 바꿨어요")
+                else:
+                    said.append("배경은 우주, 게임방, 기본 중에서 고를 수 있어요")
+            elif has(clause, W_SCORE_RESET):
                 actions.append({"op": "reset_score"})
                 said.append("점수를 0으로 되돌렸어요")
             elif has(clause, W_RESET):
@@ -676,7 +734,23 @@ You change the room only by calling the apply_actions tool once. Available ops:
   remove_mole_machine {{}}                 remove the whack-a-mole machine
   set_color   {{id, color}}
   set_gravity {{value}}                    9.8 is normal
-  reset       {{}}
+  add_window  {{wall?, pos?}}               a double casement window (2 m wide, 1.2 m high, 1.2-2.4 m above the floor) on a
+                                           wall: "back" (default) puts it in the square ("네모칸", the poster frame) at the
+                                           centre of the far wall; "left" / "right" side walls also work. One per wall.
+                                           pos = centre along the wall (x for back, z for left/right); leave it out.
+  open_window {{side?, wall?}}             open the window panes inward: side "left", "right" or "both" (default).
+                                           wall leaves out = every window. If there is no window, one is put up first.
+                                           The user can also grab a handle with their hand and pull it sideways.
+  close_window {{side?, wall?}}            close the panes
+  remove_window {{wall?}}                  take the window down (wall left out = all)
+  set_theme   {{theme}}                    change only the LOOK of the room (background, floor grid, wall lines,
+                                           decorations); objects, positions and games stay as they are.
+                                           theme is one of {list(THEMES)}: "space" = 우주 (stars, planets),
+                                           "game" = 게임방 / 오락실 / PC방 (neon lights), "default" = 기본 / 원래.
+                                           Use it for "~배경으로 바꿔줘", "~분위기로 바꿔줘", "~테마", "~느낌으로".
+                                           If the user asks for a theme that is not in the list (e.g. 바다), do not
+                                           change anything and say which themes exist.
+  reset       {{}}                         back to the start (theme goes back to "default" too)
 
 Rules:
 - Use ball ids exactly as they appear in the state.
@@ -710,7 +784,10 @@ TOOL = {
                                                           "shoot", "add_scoreboard", "remove_scoreboard",
                                                           "reset_score", "add_mole_machine", "start_mole_game",
                                                           "remove_mole_machine", "clear_boxes", "set_color",
-                                                          "set_gravity", "reset"]},
+                                                          "set_gravity", "set_theme", "add_window", "open_window",
+                                                          "close_window", "remove_window", "reset"]},
+                        "side": {"type": "string", "enum": ["left", "right", "both"]},
+                        "theme": {"type": "string", "enum": list(THEMES)},
                         "id": {"type": "string"}, "color": {"type": "string"},
                         "x": {"type": "number"}, "z": {"type": "number"}, "r": {"type": "number"},
                         "w": {"type": "number"}, "h": {"type": "number"}, "d": {"type": "number"},
@@ -741,6 +818,8 @@ def compact_state(state):
                           if b.get("open") else {}))
                   for b in state.get("boxes", [])],
         "gravity": state.get("gravity", 9.8),
+        "theme": state.get("theme", "default"),
+        **({"windows": state["windows"]} if state.get("windows") else {}),
     }
 
 

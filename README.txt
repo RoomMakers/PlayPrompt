@@ -23,6 +23,9 @@ M            마우스 손 (테스트용)      R  리셋
              (화면 위 'fist: YES (접힌 손가락 수/4)' 로 주먹 인식 확인. 마우스 손이면 오른쪽 클릭 = 주먹)
              손을 빠르게 내리치면 망치가 앞으로 넘어가며 공을 때림 (Hammer.pde)
 G            두더지잡기 기계 놓기 → 한 번 더 누르면 30초 게임 시작 (테스트용, 아래 명령과 같음)
+T            방 테마 바꾸기: 기본 → 우주 → 게임방 (테스트용, 아래 명령과 같음)
+O            창문 (테스트용): 없으면 정면 벽 네모칸에 달고, 있으면 양쪽 열기/닫기
+창문         손잡이(가운데)에 손을 대고 엄지+검지로 집은 채 옆으로 당기면 그 짝이 방 안쪽으로 열림 (마우스 손: 왼쪽 클릭)
 
 에이전트에게 할 수 있는 말 (예)
 -------------------------------
@@ -40,6 +43,13 @@ G            두더지잡기 기계 놓기 → 한 번 더 누르면 30초 게�
 두더지잡기 / 두더지잡기 시작해줘 / 두더지잡기 치워줘
   (두더지잡기 = 기계가 뒤쪽 벽(농구대 왼쪽)에 나타남. '두더지잡기 왼쪽 벽에' / '오른쪽 벽에' 도 됨
    시작 = 30초 동안 두더지가 올라옴. 기계 옆 벽의 빨간 START 버튼을 망치(또는 손)로 쳐도 시작. 망치로 위에서 내리치면 +1점, 간판에 점수·남은 시간·시간 막대)
+우주 배경으로 바꿔줘 / 우주 분위기로 바꿔줘 / 게임방 분위기로 바꿔줘 / 오락실 느낌으로 / 기본 배경으로 돌려줘
+  (방 테마 = 겉모습만 바뀜. 물체·위치·게임은 그대로. 리셋하면 기본으로 돌아감 (Render.pde 의 drawBackdrop)
+   우주 = 별(반짝임)·고리 행성·성운·별똥별, 바닥은 유리처럼 옅은 파란 격자
+   게임방 = 네온 분홍·하늘색 격자, 벽의 네온 띠·번개·별, 뒷벽 GAME ROOM 간판
+   없는 테마(예: 바다)는 바꾸지 않고 고를 수 있는 테마를 알려줌)
+창문 설치해줘 / 그 네모칸에 창문 달아줘 / 왼쪽 벽에 창문 만들어줘 / 창문 열어줘 / 왼쪽 창문만 열어줘 / 창문 닫아줘 / 창문 치워줘
+  (창문 = 양쪽 여닫이. 기본은 정면 벽의 네모칸(포스터) 자리, 벽마다 하나. 창밖: 기본 = 낮 하늘·구름·언덕, 우주 = 진짜 우주, 게임방 = 밤 도시)
 
 손으로 공을 옮기면 (TAB 으로 자동 재배치를 켰을 때만, 농구공은 제외)
   - 자리를 지정했던 공 → 에이전트가 제자리로 되돌림
@@ -66,7 +76,8 @@ Scoreboard.pde 벽 점수판 (골·슛·성공률·연속 골)
 Hand.pde     손 추적 수신, 집기/던지기       Render.pde  원근 투영 렌더러, 손/공/상자 그리기
 Hammer.pde   바닥의 큰 망치: 집기/내려놓기, 휘두르기, 공 때리기 (두더지 잡기 준비)
 MoleMachine.pde 두더지잡기 기계 (구멍 9개, 30초 게임, 망치로 잡기, 점수 간판, 벽의 START 버튼)
-Agent.pde    입력창, 에이전트와 통신, 행동 적용
+Agent.pde    입력창, 에이전트와 통신, 행동 적용      Hangul.pde  맥에서 자모로 들어오는 한글을 글자로 합치기
+Window.pde   벽의 양쪽 여닫이 창문 (손으로 열기, 테마별 창밖 풍경)
 ai/hand_server.py    MediaPipe 손 추적 → UDP 8770
 ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 UDP 8771, 에이전트→스케치 UDP 8772)
 
@@ -74,4 +85,4 @@ ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 
   move, create_ball, remove, surround(공 주변 장애물), add_box(속이 찬 장애물),
   add_container(공을 담는 통), put_in(공을 통에 넣기),
   add_hoop(농구대), remove_hoop, shoot(농구대로 슛),
-  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, add_mole_machine(두더지잡기 기계), start_mole_game, remove_mole_machine, clear_boxes, set_color, set_gravity, reset
+  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, add_mole_machine(두더지잡기 기계), start_mole_game, remove_mole_machine, clear_boxes, set_color, set_gravity, set_theme(방 테마), add_window(창문), open_window, close_window, remove_window, reset

@@ -8,6 +8,8 @@
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
+//  O : 창문 (테스트용): 없으면 정면 벽 네모칸에 달고, 있으면 양쪽 열기/닫기. 손잡이를 엄지+검지로 집어 옆으로 당겨도 열림
+//  T : 방 테마 바꾸기 기본 → 우주 → 게임방 (테스트용, 프롬프트 "우주 분위기로 바꿔줘" / "게임방 배경으로 바꿔줘" 와 같음)
 //  G : 두더지잡기 기계 놓기 → 한 번 더 = 30초 게임 시작 (벽의 START 버튼을 망치로 쳐도 시작) (프롬프트 "두더지잡기" / "두더지잡기 시작해줘" 와 같음)
 //  망치        : 바닥의 망치에 손을 대고 주먹 쥐기 = 집기, 주먹을 쥔 채 휘두르기, 손 펴기 = 내려놓기 (마우스 손: 오른쪽 클릭)
 //                손을 빠르게 내리치면 망치가 내려찍으며 공을 때림 (Hammer.pde)
@@ -53,8 +55,11 @@ void resetScene() {
   scoreboards.clear();
   resetScore();
   moleMachine = null;
+  windows.clear();
+  grabbedWindow = null;
   hammer.reset();
   gravity = 9.8;
+  theme = "default";
   balls.add(new Ball("red",     "red",     1.4, 1.2, 3.2, 0.22));
   balls.add(new Ball("blue",   "blue",   -1.5, 1.5, 3.6, 0.22));
   balls.add(new Ball("green",  "green",   0.6, 1.0, 5.2, 0.22));
@@ -76,6 +81,7 @@ void draw() {
   } else if (fistStart && hand.holding == null && hammer.canGrab()) {
     hammer.pickUp();
     hand.wasPinch = hand.pinch;
+  } else if (windowHandInteract()) {          // 창문 손잡이를 집어서 옆으로 당기면 열림 (Window.pde)
   } else {
     hand.interact(balls, dt);
   }
@@ -83,6 +89,7 @@ void draw() {
   hammer.updateFloor(dt);
   for (Box x : boxes) x.update();
   for (Hoop h : hoops) h.update();
+  for (RoomWindow w : windows) w.update();
   for (int i = balls.size() - 1; i >= 0; i--) balls.get(i).update(dt);
   resolveBallCollisions();
   if (moleMachine != null) {                   // 두더지잡기: 두더지 오르내리기, 망치로 잡기, 공이 기계를 뚫지 않게
@@ -97,8 +104,9 @@ void draw() {
     b.spin(dt);
   }
 
-  background(24, 26, 32);
+  drawBackdrop();                              // 배경 (테마: 기본 / 우주 / 게임방, Render.pde)
   drawRoom();
+  for (RoomWindow w : windows) w.draw();      // 벽의 창문 (Window.pde)
   for (Scoreboard s : scoreboards) s.draw();   // 벽에 붙어 있으니 다른 물체보다 먼저
   drawObjects();
   drawHUD();
@@ -163,6 +171,14 @@ void keyPressed() {
   if (isKey(71, 'g', 'ㅎ')) {                   // 두더지잡기 (테스트용): 기계가 없으면 놓고, 있으면 시작
     if (moleMachine == null) placeMoleMachine("back", Float.NaN);
     else moleMachine.start();
+  }
+  if (isKey(79, 'o', 'ㅐ')) {                   // 창문 (테스트용): 없으면 정면 벽 네모칸에 달고, 있으면 열기/닫기
+    RoomWindow w = findWindow("back");
+    if (w == null) placeWindow("back", Float.NaN);
+    else setWindowOpen("back", "both", w.targetL < 0.1 && w.targetR < 0.1);
+  }
+  if (isKey(84, 't', 'ㅅ')) {                   // 방 테마 (테스트용): 기본 → 우주 → 게임방 → 기본
+    setTheme(theme.equals("default") ? "space" : theme.equals("space") ? "game" : "default");
   }
 }
 

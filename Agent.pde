@@ -106,6 +106,15 @@ class AgentLink implements Runnable {
       st.setJSONObject("mole_machine", mm);
     }
     st.setFloat("gravity", gravity);
+    st.setString("theme", theme);
+    JSONArray ws = new JSONArray();
+    for (RoomWindow w : windows) {
+      JSONObject o = new JSONObject();
+      o.setString("wall", w.wall); o.setFloat("pos", w.pos);
+      o.setBoolean("left_open", w.targetL > 0.3); o.setBoolean("right_open", w.targetR > 0.3);
+      ws.append(o);
+    }
+    st.setJSONArray("windows", ws);
     return st;
   }
 
@@ -243,6 +252,18 @@ class AgentLink implements Runnable {
       if (b != null) { b.colorName = a.getString("color", b.colorName); b.c = colorFor(b.colorName); }
     } else if (op.equals("set_gravity")) {
       gravity = a.getFloat("value", 9.8);
+    } else if (op.equals("add_window")) {               // 창문 (Window.pde)
+      placeWindow(a.getString("wall", "back"), a.getFloat("pos", Float.NaN));
+    } else if (op.equals("open_window") || op.equals("close_window")) {
+      if (windows.size() == 0) placeWindow("back", Float.NaN);
+      setWindowOpen(a.getString("wall", ""), a.getString("side", "both"), op.equals("open_window"));
+    } else if (op.equals("remove_window")) {
+      String wall = a.getString("wall", "");
+      for (int i = windows.size() - 1; i >= 0; i--)
+        if (wall.length() == 0 || windows.get(i).wall.equals(wall)) windows.remove(i);
+      grabbedWindow = null;
+    } else if (op.equals("set_theme")) {                 // 방 겉모습만 바꾸기: default / space / game (Render.pde)
+      setTheme(a.getString("theme", "default"));
     } else if (op.equals("reset")) {
       resetScene();
     }
@@ -254,26 +275,46 @@ class AgentLink implements Runnable {
   }
 
   // ---------------------------------------------------------------- 입력
-  void focus() { focused = true; moveF = moveB = moveL = moveR = false; turnLeft = turnRight = lookUp = lookDown = false; }
+  void focus() { focused = true; composing = false;moveF = moveB = moveL = moveR = false; turnLeft = turnRight = lookUp = lookDown = false; }
 
   void keyDown() {                     // keyPressed() 에서 호출 (입력창이 켜져 있을 때)
     if (key == ESC) { key = 0; focused = false; return; }      // key = 0 : ESC 로 스케치가 꺼지지 않게
     if (key == ENTER || key == RETURN) {
       String t = input.trim();
       input = "";
+      composing = false;
       focused = false;
       if (t.length() > 0) sendPrompt(t);
       return;
     }
     if (key == BACKSPACE) {
-      if (input.length() > 0) input = input.substring(0, input.length() - 1);
+      if (input.length() > 0) {
+        String rest = input.substring(0, input.length() - 1);
+        // 조합 중이면 자모 하나만 지움 (게임 → 게이), 아니면 글자 통째로
+        String back = composing ? hangulBack(input.charAt(input.length() - 1)) : "";
+        input = rest + back;
+        composing = back.length() > 0;
+      }
       return;
     }
     if (keyCode == 86 && keyEvent != null && keyEvent.isControlDown()) paste();   // Ctrl+V
   }
 
-  void typed(char ch) {                // keyTyped() 에서 호출: 한글 포함 완성된 글자가 들어온다
+  boolean composing = false;           // 마지막 글자가 자모를 합치는 중인지 (맥: 자모가 하나씩 들어옴, Hangul.pde)
+
+  void typed(char ch) {                // keyTyped() 에서 호출. 윈도우: 완성된 글자, 맥: 자모 하나씩
     if (ch == CODED || ch < 32 || ch == 127) return;
+    if (isJamoCons(ch) || isJamoVowel(ch)) {
+      String joined = composing && input.length() > 0 ? hangulJoin(input.charAt(input.length() - 1), ch) : null;
+      if (joined != null) {
+        input = input.substring(0, input.length() - 1) + joined;
+        composing = true;
+        return;
+      }
+      if (input.length() < 200) { input += ch; composing = true; }
+      return;
+    }
+    composing = false;
     if (input.length() < 200) input += ch;
   }
 
@@ -284,6 +325,7 @@ class AgentLink implements Runnable {
       if (data != null) {
         String s = data.toString().replace('\n', ' ').replace('\r', ' ');
         input = (input + s).substring(0, min(200, input.length() + s.length()));
+        composing = false;
       }
     } catch (Throwable e) {
       println("[agent] paste failed: " + e);
