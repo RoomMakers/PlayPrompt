@@ -32,11 +32,12 @@ void line3D(float x1, float y1, float z1, float x2, float y2, float z2) {
 //            방 밖을 천천히 도는 소행성. 별·행성은 아주 멀리 있어서 걸어도 안 따라옴
 //  game    : 어두운 보라 방. 네온 격자, 벽의 네온 띠, 네온 글자(HIGH SCORE, PRESS START, 1UP, INSERT COIN), 게임패드·번개·하트·별·도형,
 //            천장 네온 사각형, 바닥 네온 원, 천장 테두리 전구, 뒷벽 GAME ROOM 간판과 흐르는 화살표
+//  court   : 농구장 (나무 바닥·코트 라인·체육관 벽·천장 조명, Theme.pde — 친구 feat/court-theme)
 
 String theme = "default";
 
 void setTheme(String t) {
-  if (!t.equals("space") && !t.equals("game")) t = "default";
+  if (!t.equals("space") && !t.equals("game") && !t.equals("court")) t = "default";
   theme = t;
 }
 
@@ -519,6 +520,11 @@ void drawGameRoom() {
 // ---------------------------------------------------------------- 방 (테마에 따라)
 void drawRoom() {
   if (theme.equals("game")) { drawGameRoom(); return; }
+  if (theme.equals("court")) {                    // 농구장 배경 (Theme.pde). 꽉 찬 벽이 문틀을 덮으니 문틀을 다시 그림
+    drawCourtRoom();
+    if (door != null) door.drawFrame();
+    return;
+  }
   boolean space = theme.equals("space");
   // 바닥 격자 (4장 반복 규칙)
   strokeWeight(1);

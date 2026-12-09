@@ -7,6 +7,7 @@
 //                예) 빨간 구체를 왼쪽에 배치하고, 파란 구체를 가운데로 옮긴 다음 초록 구체 주변에 장애물을 만들어줘
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
+//  T : 방 테마 기본 → 우주 → 게임방 → 농구장 (테스트용. 보통은 "농구장 배경 만들어줘" 같은 프롬프트)
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
 //  O : 창문 (테스트용): 없으면 정면 벽 네모칸에 달고, 있으면 양쪽 열기/닫기. 손잡이를 엄지+검지로 집어 옆으로 당겨도 열림
 //  T : 방 테마 바꾸기 기본 → 우주 → 게임방 (테스트용, 프롬프트 "우주 분위기로 바꿔줘" / "게임방 배경으로 바꿔줘" 와 같음)
@@ -190,8 +191,8 @@ void keyPressed() {
     if (door == null) { WallSpot s = relativeSpot("front", 0.75, "door"); placeDoor(s.wall, s.pos); }
     else door.target = door.target > 0.01 ? 0 : door.MAX_OPEN;
   }
-  if (isKey(84, 't', 'ㅅ')) {                   // 방 테마 (테스트용): 기본 → 우주 → 게임방 → 기본
-    setTheme(theme.equals("default") ? "space" : theme.equals("space") ? "game" : "default");
+  if (isKey(84, 't', 'ㅅ')) {                   // 방 테마 (테스트용): 기본 → 우주 → 게임방 → 농구장 → 기본
+    setTheme(theme.equals("default") ? "space" : theme.equals("space") ? "game" : theme.equals("game") ? "court" : "default");
   }
 }
 

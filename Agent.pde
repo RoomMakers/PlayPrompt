@@ -123,6 +123,9 @@ class AgentLink implements Runnable {
       d.setBoolean("player_in_next_room", !playerInMain());
       st.setJSONObject("door", d);
     }
+    JSONObject pl = new JSONObject();             // 지금 서 있는 곳과 보는 방향: "앞/왼쪽/뒤" 를 사용자 기준으로 풀 때 쓴다
+    pl.setFloat("x", player.x); pl.setFloat("z", player.z); pl.setFloat("yaw", player.yaw);
+    st.setJSONObject("player", pl);
     return st;
   }
 
@@ -215,7 +218,7 @@ class AgentLink implements Runnable {
       hoops.clear();
     } else if (op.equals("add_scoreboard")) {
       WallSpot sp = spotFor(a, 0.85, "scoreboard", "left");   // rel 이 있으면 나 기준 방향 (Placement.pde)
-      String wall = sp.wall;
+      String wall = sp.wall.equals("front") ? "near" : sp.wall;   // "front" = 등 뒤 벽(친구 이름) → near
       if (!wall.equals("right") && !wall.equals("back") && !wall.equals("near")) wall = "left";
       Scoreboard old = findScoreboard(wall);           // 같은 벽에 이미 있으면 바꿔 단다
       if (old != null) scoreboards.remove(old);

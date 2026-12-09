@@ -55,14 +55,22 @@ CLAUDE_CODE_MODEL = os.environ.get("HANDVR_CLAUDE_MODEL", "haiku")
 CLAUDE_CODE_TIMEOUT = 60
 
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
-X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
-Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
+X_CENTER = 0.0
+Z_FRONT, Z_MID = 2.0, 4.0          # default spots when the user names no place
+# 공 자리 "앞/왼쪽/뒤..." 는 지금 서 있는 곳과 보는 방향 기준 (친구 feat/court-theme): (앞으로 m, 오른쪽으로 m)
+# 벽에 붙는 물건(농구대·점수판·두더지·창문·문)은 rel 로 보내고 스케치(Placement.pde)가 벽을 찾는다
+REL_SPOTS = {
+    "front": (2.0, 0.0), "front_left": (2.0, -1.5), "front_right": (2.0, 1.5),
+    "left": (1.0, -1.8), "right": (1.0, 1.8),
+    "back": (-1.5, 0.0), "back_left": (-1.5, -1.5), "back_right": (-1.5, 1.5),
+    "far_front": (4.0, 0.0), "far_left": (4.0, -1.5), "far_right": (4.0, 1.5),
+}
 WALLS = ("back", "left", "right", "near")  # near = the wall behind the start spot (z = 0)
 RELS = ("front", "left", "right", "behind")  # relative to where the player stands and looks (the sketch works out the wall)
 MOLE_WALLS = WALLS   # whack-a-mole machine stands against a wall (default back, left of the hoop)
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
-THEMES = ("default", "space", "game")      # room look: 기본 / 우주 / 게임방 (Render.pde drawBackdrop)
+THEMES = ("default", "space", "game", "court")   # room look: 기본 / 우주 / 게임방 (Render.pde) / 농구장 (Theme.pde)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -369,7 +377,10 @@ W_START = ["시작", "스타트", "해보자", "게임 하자", "start", "play"]
 W_THEME = ["배경", "분위기", "테마", "느낌", "theme", "background", "mood"]
 W_SPACE = ["우주", "은하", "행성", "space", "galaxy"]
 W_GAME = ["게임방", "게임 방", "게임장", "오락실", "피시방", "pc방", "arcade", "game room", "gameroom", "네온"]
-W_DEFAULT = ["기본", "원래", "처음", "보통", "default"]
+W_DEFAULT = ["기본", "원래", "처음", "보통", "되돌", "default"]
+W_COURT = ["농구장", "농구 코트", "농구코트", "코트", "체육관", "court", "gym"]
+W_SURFACE = ["바닥", "벽", "천장", "floor", "wall", "ceiling"]          # "바닥도 벽도" after a theme = same request
+W_OBSTACLE_ONLY = ["장애물", "울타리", "막아", "둘러", "가둬", "obstacle", "fence"]
 W_WINDOW = ["창문", "window"]
 NOT_DOOR = ["창문", "문장", "질문", "주문", "문제", "문자", "문의", "방문", "문구", "소문", "신문"]
 
@@ -382,7 +393,7 @@ def is_door(clause):
     return "문" in t or "door" in t
 W_OPEN = ["열어", "열기", "열고", "열자", "열어줘", "열려", "open"]
 W_CLOSE = ["닫아", "닫기", "닫고", "닫자", "닫아줘", "close", "shut"]
-THEME_KO = {"default": "기본", "space": "우주", "game": "게임방"}
+THEME_KO = {"default": "기본", "space": "우주", "game": "게임방", "court": "농구장"}
 
 
 REL_KO = {"front": "앞쪽", "left": "왼쪽", "right": "오른쪽", "behind": "뒤쪽"}
@@ -436,21 +447,55 @@ def find_colors(clause):
     return sorted(found)
 
 
-def find_location(clause):
-    """(x or None, z or None)"""
-    x = z = None
-    if has(clause, ["왼쪽", "좌측", "왼편", "left"]):
-        x = X_LEFT
-    elif has(clause, ["오른쪽", "우측", "오른편", "right"]):
-        x = X_RIGHT
-    if has(clause, ["가운데", "중앙", "중간", "센터", "center", "middle"]):
-        x = X_CENTER if x is None else x
-        z = Z_MID
-    if has(clause, ["앞", "front", "near"]):
-        z = Z_FRONT
-    elif has(clause, ["뒤로", "뒤쪽", "뒤에", "맨 뒤", "안쪽", "멀리", "back", "far"]):
-        z = Z_BACK
-    return x, z
+def player_frame(state):
+    """(x, z, forward, right) of the player now. forward/right are unit (dx, dz) on the floor (see Player.pde)."""
+    p = state.get("player") or {}
+    yaw = float(p.get("yaw", 0.0))
+    return (float(p.get("x", 0.0)), float(p.get("z", 0.8)),
+            (math.sin(yaw), math.cos(yaw)), (math.cos(yaw), -math.sin(yaw)))
+
+
+def rel_spot(state, ahead, right, margin=0.4):
+    """A floor point `ahead` m in front of and `right` m to the right of the player, kept inside the room."""
+    px, pz, (fx, fz), (rx, rz) = player_frame(state)
+    return (round(clamp(px + fx * ahead + rx * right, -ROOM_W + margin, ROOM_W - margin), 2),
+            round(clamp(pz + fz * ahead + rz * right, margin, ROOM_D - margin), 2))
+
+
+W_LEFT = ["왼쪽", "좌측", "왼편", "left"]
+W_RIGHT = ["오른쪽", "우측", "오른편", "right"]
+W_FRONT = ["앞", "정면", "front", "ahead"]
+W_BEHIND = ["뒤", "뒷", "back", "behind"]
+W_FAR = ["멀리", "안쪽", "저쪽", "far"]
+W_CENTER = ["가운데", "중앙", "중간", "센터", "center", "middle"]
+
+
+def find_direction(clause):
+    """Player-relative direction words -> name in REL_SPOTS, "center" (room centre) or None."""
+    left, right = has(clause, W_LEFT), has(clause, W_RIGHT)
+    front, behind, far = has(clause, W_FRONT), has(clause, W_BEHIND), has(clause, W_FAR)
+    side = "left" if left else "right" if right else ""
+    if far:
+        return "far_" + side if side else "far_front"
+    if front and not behind:
+        return "front_" + side if side else "front"
+    if behind and not front:
+        return "back_" + side if side else "back"
+    if side:
+        return side
+    if has(clause, W_CENTER):
+        return "center"
+    return None
+
+
+def find_location(clause, state):
+    """(x, z) of the floor place named in the clause, relative to the player now; (None, None) if none is named."""
+    d = find_direction(clause)
+    if d is None:
+        return None, None
+    if d == "center":
+        return X_CENTER, Z_MID
+    return rel_spot(state, *REL_SPOTS[d])
 
 
 class RuleBrain:
@@ -478,10 +523,11 @@ class RuleBrain:
         last_window = False
         last_mole = False
         last_door = False
+        theme_said = False                            # a background was asked for earlier in this sentence
 
         for clause in split_clauses(low):
             colors = find_colors(clause)
-            x, z = find_location(clause)
+            x, z = find_location(clause, state)
             targets = []
             if has(clause, W_ALL):
                 targets = list(pos)
@@ -539,15 +585,23 @@ class RuleBrain:
                     rel = find_rel(clause) or "front"
                     actions.append({"op": "add_door", "rel": rel})
                     said.append(f"내 {REL_KO[rel]} 벽에 문을 달았어요. 손잡이를 집거나 '문 열어줘' 라고 하면 열리고, 걸어서 옆방으로 갈 수 있어요")
-            elif has(clause, W_SPACE) or has(clause, W_GAME) or has(clause, W_THEME):
-                # "우주 분위기로 바꿔줘" / "게임방 배경으로" / "기본 배경으로": only the look of the room changes
-                theme = ("space" if has(clause, W_SPACE) else "game" if has(clause, W_GAME) else
-                         "default" if has(clause, W_DEFAULT) else None)
+            elif has(clause, W_SPACE) or has(clause, W_GAME) or has(clause, W_COURT) or has(clause, W_THEME):
+                # "우주 분위기로 바꿔줘" / "게임방 배경으로" / "농구장 배경 만들어줘" / "원래 배경으로": only the look changes
+                theme_said = True
+                theme = ("default" if has(clause, W_DEFAULT) or has(clause, W_REMOVE) else
+                         "space" if has(clause, W_SPACE) else "game" if has(clause, W_GAME) else
+                         "court" if has(clause, W_COURT) else None)
                 if theme:
                     actions.append({"op": "set_theme", "theme": theme})
-                    said.append(f"방을 {THEME_KO[theme]} 분위기로 바꿨어요")
+                    said.append(f"방을 {THEME_KO[theme]} 분위기로 바꿨어요" if theme != "court" else "바닥과 벽을 농구장으로 바꿨어요")
+                    if theme == "court" and has(clause, W_HOOP):              # "농구장에 농구대도 세워줘"
+                        hoop_count += 1
+                        actions.append({"op": "add_hoop", "x": X_CENTER, "z": HOOP_Z})
+                        said.append("농구대를 세웠어요")
                 else:
-                    said.append("배경은 우주, 게임방, 기본 중에서 고를 수 있어요")
+                    said.append("배경은 기본, 우주, 게임방, 농구장 중에서 고를 수 있어요")
+            elif theme_said and has(clause, W_SURFACE) and not colors and not has(clause, W_OBSTACLE_ONLY):
+                continue                                  # "...농구장 배경 만들어줘. 바닥도 벽도" -> already done
             elif has(clause, W_SCORE_RESET):
                 actions.append({"op": "reset_score"})
                 said.append("점수를 0으로 되돌렸어요")
@@ -605,10 +659,10 @@ class RuleBrain:
                     hoop_count += 1
                     actions.append({"op": "add_hoop", "wall": wall})
                     said.append({"left": "왼쪽", "right": "오른쪽", "back": "정면"}[wall] + " 벽 앞에 농구대를 세웠어요")
-                else:
-                    hz = HOOP_Z if z in (None, Z_BACK) else (5.0 if z == Z_MID else 3.5)
+                else:                                          # 자리를 말 안 함: 정면 벽 가운데 / "가운데": 방 가운데
+                    hz = 5.0 if has(clause, ["가운데", "중앙", "한가운데"]) else HOOP_Z
                     hoop_count += 1
-                    actions.append({"op": "add_hoop", "x": X_CENTER if x is None else x, "z": hz})
+                    actions.append({"op": "add_hoop", "x": X_CENTER, "z": hz})
                     said.append("농구대를 세웠어요")
             elif has(clause, W_BASKETBALL) or (has(clause, W_SHOOT) and not colors):
                 bbs = [b["id"] for b in state.get("balls", []) if b.get("kind") == "basketball" and b["id"] in pos]
@@ -801,9 +855,14 @@ class RuleBrain:
 SYSTEM_PROMPT = f"""You control a small 3D room rendered in Processing. The user also reaches into the room
 with their real hand (webcam tracking) and can grab, carry and throw the balls.
 
-Room coordinates (metres): x from -{ROOM_W} (left) to {ROOM_W} (right); z from 0 (near the player) to {ROOM_D} (far wall).
-The floor is y = 0. The player stands near x=0, z=0.8 and looks toward +z.
-Useful spots: left x={X_LEFT}, right x={X_RIGHT}, centre x=0 z={Z_MID}, front z={Z_FRONT}, back z={Z_BACK}.
+Room coordinates (metres): x from -{ROOM_W} to {ROOM_W}; z from 0 (the near wall, behind the start position) to
+{ROOM_D} (the far wall). The floor is y = 0. The player starts at x=0, z=0.8 looking toward +z, but walks and turns:
+"player" in the state is where they stand now ("facing" in degrees: 0 = toward +z, 90 = toward +x).
+
+Places the user names for BALLS are RELATIVE TO THE PLAYER NOW: 앞 = in front of them, 뒤 = behind them, 왼쪽 / 오른쪽 =
+on their left / right, 앞 왼쪽 = ahead and to the left, 멀리 / 저쪽 = far ahead. The state lists these floor points
+under "spots" (already inside the room): use them as x, z. 가운데 / 중앙 means the centre of the room (x=0, z={Z_MID}).
+Things that stand against a wall (hoop, scoreboard, mole machine, window, door) use "rel" instead (see below).
 
 You change the room only by calling the apply_actions tool once. Available ops:
   move        {{id, x, z}}                 glide an existing ball to a spot on the floor
@@ -867,7 +926,10 @@ You change the room only by calling the apply_actions tool once. Available ops:
   set_theme   {{theme}}                    change only the LOOK of the room (background, floor grid, wall lines,
                                            decorations); objects, positions and games stay as they are.
                                            theme is one of {list(THEMES)}: "space" = 우주 (stars, planets),
-                                           "game" = 게임방 / 오락실 / PC방 (neon lights), "default" = 기본 / 원래.
+                                           "game" = 게임방 / 오락실 / PC방 (neon lights), "court" = 농구장 / 체육관
+                                           (wooden floor with court lines, gym walls, ceiling lights; it adds no hoop),
+                                           "default" = 기본 / 원래. Words like 배경, 바닥, 벽, 천장 next to a theme
+                                           are about set_theme, not obstacles.
                                            Use it for "~배경으로 바꿔줘", "~분위기로 바꿔줘", "~테마", "~느낌으로".
                                            If the user asks for a theme that is not in the list (e.g. 바다), do not
                                            change anything and say which themes exist.
@@ -944,6 +1006,16 @@ def compact_state(state):
         "theme": state.get("theme", "default"),
         **({"windows": state["windows"]} if state.get("windows") else {}),
         **({"door": state["door"]} if state.get("door") else {}),
+        **player_view(state),
+    }
+
+
+def player_view(state):
+    """Where the player is now, plus the player-relative floor points for balls (see SYSTEM_PROMPT)."""
+    px, pz, (fx, fz), _ = player_frame(state)
+    return {
+        "player": {"x": round(px, 2), "z": round(pz, 2), "facing": round(math.degrees(math.atan2(fx, fz))) % 360},
+        "spots": {k: list(rel_spot(state, a, r)) for k, (a, r) in REL_SPOTS.items()},
     }
 
 

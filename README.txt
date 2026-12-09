@@ -18,6 +18,7 @@ W A S D      걷기 (한/영 상태 상관없음)
 Enter        입력창 켜기 → 명령 입력 → Enter 로 전송 (Esc 취소, Ctrl+V 붙여넣기)
 TAB          자동 재배치 켜기/끄기 (처음엔 꺼져 있음)
 B            농구공 하나 (테스트용)   F  가장 가까운 농구공 슛 (농구대가 있을 때)
+G            농구장 배경 켜기/끄기 (테스트용)
 M            마우스 손 (테스트용)      R  리셋
 망치         바닥의 망치에 손을 대고 주먹 쥐기 = 집기, 주먹을 쥔 채 휘두르기, 손을 펴면 내려놓기
              (화면 위 'fist: YES (접힌 손가락 수/4)' 로 주먹 인식 확인. 마우스 손이면 오른쪽 클릭 = 주먹)
@@ -39,8 +40,14 @@ E            문 (테스트용): 없으면 내 앞 벽에 달고, 있으면 열�
 장애물 다 없애줘 / 중력 약하게 해줘 / 다시 정리해줘 / 리셋
 상자 하나 만들어줘 / 빨간 공이랑 파란 공을 상자에 넣어줘 / 상자 치워줘
   (상자 = 위가 뚫린 통. 손으로 공을 집어서 직접 넣거나 던져 넣을 수도 있음)
-농구대 가운데 뒤쪽에 만들어줘 / 농구공 만들어줘 / 농구공 슛해줘 / 농구대 치워줘
-점수판 왼쪽 벽에 만들어줘 / 오른쪽 벽에 점수판 / 점수 초기화 / 점수판 치워줘
+농구대 만들어줘 (정면 먼 벽 가운데) / 농구대 앞에 만들어줘 / 농구공 만들어줘 / 농구공 슛해줘 / 농구대 치워줘
+점수판 왼쪽 벽에 만들어줘 / 뒤쪽 벽에 점수판 / 점수 초기화 / 점수판 치워줘
+
+방향은 "지금 서 있는 자리와 보고 있는 방향" 기준
+  앞 = 2 m 앞, 왼쪽/오른쪽 = 옆, 뒤 = 등 뒤, 앞 왼쪽처럼 섞어도 됨, 멀리 = 4 m 앞
+  가운데/중앙 = 방 한가운데,  왼쪽 벽/뒤쪽 벽 = 지금 내 왼쪽/뒤에 있는 벽
+  아무 위치도 말하지 않으면 예전처럼 방의 기본 자리 (농구대 = 정면 먼 벽 가운데, 점수판 = 왼쪽 벽)
+  농구대 앞면은 항상 시작 위치 쪽을 향함 (돌려 세우기는 아직 안 됨). 공간이 모자라면 가장 가까운 곳에 놓음
   (농구대·점수판은 프롬프트로만 생김. 농구대가 없으면 슛은 안 함)
   (농구공을 손으로 집어 농구대 쪽 위로 던지면 림 쪽으로 살짝 보정됨: Hoop.pde 의 SHOT_ASSIST)
 두더지잡기 / 두더지잡기 시작해줘 / 두더지잡기 치워줘
@@ -61,6 +68,11 @@ E            문 (테스트용): 없으면 내 앞 벽에 달고, 있으면 열�
 문 설치해줘 / 내 왼쪽에 문 달아줘 / 오른쪽 벽에 문 / 문 열어줘 / 문 닫아줘 / 문 치워줘 / 문 달고 열어줘
   (문 = 하나만, 방향을 안 말하면 내 앞 벽. 문 너머에 옆방(벽을 따라 6 m, 깊이 5 m)이 있어서 열면 문틀 사이로 보이고 걸어 들어갈 수 있음.
    닫힌 문은 지나갈 수 없음. 옆방에 있을 때 문을 치우면 원래 방 문 앞으로 돌아옴)
+농구장 배경 만들어줘 (바닥도 벽도) / 체육관으로 바꿔줘 / 원래 배경으로 돌려줘
+  (나무 바닥 + 코트 라인, 체육관 벽·창문, 천장 조명. 모양만 바뀌고 농구대·공은 따로 만들어야 함. 리셋하면 원래 방.
+   체육관 벽은 꽉 찬 벽이라 문·창문 자리는 구멍이 뚫려 보임. T 키 = 기본 → 우주 → 게임방 → 농구장)
+빨간 공 내 앞에 놓아줘 / 파란 공 내 왼쪽으로 옮겨줘 / 농구공 내 앞 멀리
+  (공은 지금 서 있는 자리·보는 방향 기준 바닥 지점: 앞 2 m, 왼쪽·오른쪽 옆 1.8 m, 멀리 4 m. '가운데'는 방 가운데)
 
 손으로 공을 옮기면 (TAB 으로 자동 재배치를 켰을 때만, 농구공은 제외)
   - 자리를 지정했던 공 → 에이전트가 제자리로 되돌림
@@ -91,6 +103,7 @@ Agent.pde    입력창, 에이전트와 통신, 행동 적용      Hangul.pde  �
 Window.pde   벽의 양쪽 여닫이 창문 (손으로 열기, 테마별 창밖 풍경)
 Placement.pde 나 기준 방향(앞·왼쪽·오른쪽·뒤)으로 닿는 벽과 자리 계산, 겹치면 옆으로 밀기
 Door.pde     문 + 옆방 (열고 닫기, 걸어서 지나가기, 내가 있는 방의 벽을 칠해서 문틀 사이로만 다른 방이 보이게)
+Theme.pde    농구장 배경 (바닥·벽·천장, 문·창문 자리는 벽에 구멍)
 ai/hand_server.py    MediaPipe 손 추적 → UDP 8770
 ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 UDP 8771, 에이전트→스케치 UDP 8772)
 
@@ -98,6 +111,6 @@ ai/agent_server.py   명령 해석 → 행동 목록  (스케치→에이전트 
   move, create_ball, remove, surround(공 주변 장애물), add_box(속이 찬 장애물),
   add_container(공을 담는 통), put_in(공을 통에 넣기),
   add_hoop(농구대), remove_hoop, shoot(농구대로 슛),
-  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, add_mole_machine(두더지잡기 기계), start_mole_game, remove_mole_machine, clear_boxes, set_color, set_gravity, set_theme(방 테마), add_window(창문), open_window, close_window, remove_window, reset
+  add_scoreboard(벽 점수판), remove_scoreboard, reset_score, add_mole_machine(두더지잡기 기계), start_mole_game, remove_mole_machine, clear_boxes, set_color, set_gravity, set_theme(방 테마: default / space / game / court), add_window(창문), open_window, close_window, remove_window, reset
   add_hoop / add_mole_machine / add_scoreboard / add_window 는 wall·pos(농구대는 x·z) 대신 rel(front/left/right/behind = 나 기준 방향)도 받음. wall 에 near(처음 등 뒤 벽) 추가
   add_door(문 + 옆방, rel 또는 wall·pos), open_door, close_door, remove_door
