@@ -55,9 +55,17 @@ CLAUDE_CODE_MODEL = os.environ.get("HANDVR_CLAUDE_MODEL", "haiku")
 CLAUDE_CODE_TIMEOUT = 60
 
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
-X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
-Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
-HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
+X_CENTER = 0.0
+Z_FRONT, Z_MID = 2.0, 4.0          # default spots when the user names no place
+HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces -z (the start position)
+WALLS = ("left", "right", "back", "front")   # room walls: x=-W, x=+W, far z=D, near z=0
+# "앞/왼쪽/뒤..." are relative to where the player stands and looks now: (metres ahead, metres to the right)
+REL_SPOTS = {
+    "front": (2.0, 0.0), "front_left": (2.0, -1.5), "front_right": (2.0, 1.5),
+    "left": (1.0, -1.8), "right": (1.0, 1.8),
+    "back": (-1.5, 0.0), "back_left": (-1.5, -1.5), "back_right": (-1.5, 1.5),
+    "far_front": (4.0, 0.0), "far_left": (4.0, -1.5), "far_right": (4.0, 1.5),
+}
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
 THEMES = ["default", "court"]      # room look (floor, walls, ceiling): plain grid room / basketball court (Theme.pde)
 
@@ -206,13 +214,13 @@ def expand(actions, state):
             out.append({"op": "remove_hoop"})
             hoops = 0
         elif op == "add_scoreboard":
-            wall = a.get("wall") if a.get("wall") in ("left", "right", "back") else "left"
+            wall = a.get("wall") if a.get("wall") in WALLS else "left"
             sb = {"op": "add_scoreboard", "wall": wall}
             if isinstance(a.get("pos"), (int, float)):
                 sb["pos"] = round(float(a["pos"]), 2)
             out.append(sb)
         elif op == "remove_scoreboard":
-            out.append({"op": "remove_scoreboard", "wall": a.get("wall") if a.get("wall") in ("left", "right", "back") else ""})
+            out.append({"op": "remove_scoreboard", "wall": a.get("wall") if a.get("wall") in WALLS else ""})
         elif op == "reset_score":
             out.append({"op": "reset_score"})
         elif op == "shoot":
@@ -343,21 +351,66 @@ def find_colors(clause):
     return sorted(found)
 
 
-def find_location(clause):
-    """(x or None, z or None)"""
-    x = z = None
-    if has(clause, ["왼쪽", "좌측", "왼편", "left"]):
-        x = X_LEFT
-    elif has(clause, ["오른쪽", "우측", "오른편", "right"]):
-        x = X_RIGHT
-    if has(clause, ["가운데", "중앙", "중간", "센터", "center", "middle"]):
-        x = X_CENTER if x is None else x
-        z = Z_MID
-    if has(clause, ["앞", "front", "near"]):
-        z = Z_FRONT
-    elif has(clause, ["뒤로", "뒤쪽", "뒤에", "맨 뒤", "안쪽", "멀리", "back", "far"]):
-        z = Z_BACK
-    return x, z
+def player_frame(state):
+    """(x, z, forward, right) of the player now. forward/right are unit (dx, dz) on the floor (see Player.pde)."""
+    p = state.get("player") or {}
+    yaw = float(p.get("yaw", 0.0))
+    return (float(p.get("x", 0.0)), float(p.get("z", 0.8)),
+            (math.sin(yaw), math.cos(yaw)), (math.cos(yaw), -math.sin(yaw)))
+
+
+def rel_spot(state, ahead, right, margin=0.4):
+    """A floor point `ahead` m in front of and `right` m to the right of the player, kept inside the room."""
+    px, pz, (fx, fz), (rx, rz) = player_frame(state)
+    return (round(clamp(px + fx * ahead + rx * right, -ROOM_W + margin, ROOM_W - margin), 2),
+            round(clamp(pz + fz * ahead + rz * right, margin, ROOM_D - margin), 2))
+
+
+def wall_toward(state, ahead, right):
+    """The room wall that lies in that direction from the player (for '왼쪽 벽', '뒤쪽 벽', ...)."""
+    _, _, (fx, fz), (rx, rz) = player_frame(state)
+    dx, dz = fx * ahead + rx * right, fz * ahead + rz * right
+    if abs(dx) > abs(dz):
+        return "right" if dx > 0 else "left"
+    return "back" if dz > 0 else "front"
+
+
+W_LEFT = ["왼쪽", "좌측", "왼편", "left"]
+W_RIGHT = ["오른쪽", "우측", "오른편", "right"]
+W_FRONT = ["앞", "정면", "front", "ahead"]
+W_BEHIND = ["뒤", "뒷", "back", "behind"]
+W_FAR = ["멀리", "안쪽", "저쪽", "far"]
+W_CENTER = ["가운데", "중앙", "중간", "센터", "center", "middle"]
+
+
+def find_direction(clause):
+    """Player-relative direction words -> name in REL_SPOTS, "center" (room centre) or None."""
+    left, right = has(clause, W_LEFT), has(clause, W_RIGHT)
+    front, behind, far = has(clause, W_FRONT), has(clause, W_BEHIND), has(clause, W_FAR)
+    side = "left" if left else "right" if right else ""
+    if far:
+        return "far_" + side if side else "far_front"
+    if front and not behind:
+        return "front_" + side if side else "front"
+    if behind and not front:
+        return "back_" + side if side else "back"
+    if side:
+        return side
+    if has(clause, W_CENTER):
+        return "center"
+    return None
+
+
+def find_location(clause, state, reach=1.0):
+    """(x, z) for the place named in the clause, relative to the player now; (None, None) if none is named.
+    reach scales the distance (a hoop goes farther away than a ball)."""
+    d = find_direction(clause)
+    if d is None:
+        return None, None
+    if d == "center":
+        return X_CENTER, Z_MID
+    ahead, right = REL_SPOTS[d]
+    return rel_spot(state, ahead * reach, right)
 
 
 class RuleBrain:
@@ -386,7 +439,7 @@ class RuleBrain:
 
         for clause in split_clauses(low):
             colors = find_colors(clause)
-            x, z = find_location(clause)
+            x, z = find_location(clause, state)
             targets = []
             if has(clause, W_ALL):
                 targets = list(pos)
@@ -418,26 +471,39 @@ class RuleBrain:
                 actions.append({"op": "reset"})
                 said.append("처음 상태로 되돌렸어요")
             elif has(clause, W_SCOREBOARD):
-                wall = ("right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else
-                        "back" if has(clause, ["뒤", "뒷벽", "정면", "앞벽", "back", "front"]) else "left")
-                wall_ko = {"left": "왼쪽", "right": "오른쪽", "back": "뒤쪽"}[wall]
+                # which wall: the one on the player's left / right / ahead / behind right now
+                rel = (("오른쪽", 0, 1) if has(clause, W_RIGHT) else ("왼쪽", 0, -1) if has(clause, W_LEFT) else
+                       ("뒤쪽", -1, 0) if has(clause, W_BEHIND) else ("앞쪽", 1, 0) if has(clause, W_FRONT) else None)
+                wall = wall_toward(state, rel[1], rel[2]) if rel else "left"
                 if has(clause, W_REMOVE):
-                    sides = [w for w in ("left", "right", "back") if w == wall] if has(clause, ["왼", "오른", "우측", "좌측", "뒤", "정면"]) else []
-                    actions.append({"op": "remove_scoreboard", "wall": sides[0] if sides else ""})
+                    actions.append({"op": "remove_scoreboard", "wall": wall if rel else ""})
                     said.append("점수판을 치웠어요")
                 else:
                     actions.append({"op": "add_scoreboard", "wall": wall})
-                    said.append(f"{wall_ko} 벽에 점수판을 달았어요")
+                    said.append(f"{rel[0]} 벽에 점수판을 달았어요" if rel else "점수판을 달았어요")
             elif has(clause, W_HOOP) and not has(clause, W_SHOOT):
                 if has(clause, W_REMOVE):
                     hoop_count = 0
                     actions.append({"op": "remove_hoop"})
                     said.append("농구대를 치웠어요")
                 else:
-                    hz = HOOP_Z if z in (None, Z_BACK) else (5.0 if z == Z_MID else 3.5)
+                    d = find_direction(clause)
+                    done = "농구대를 세웠어요"
+                    if d is None:                              # no place given: centre of the far wall
+                        hx, hz = X_CENTER, HOOP_Z
+                    elif d == "center":
+                        hx, hz = X_CENTER, 5.0
+                    else:                                      # a hoop stands farther off than a ball
+                        want = rel_spot(state, REL_SPOTS[d][0] * 1.75, REL_SPOTS[d][1], margin=-50)   # unclamped
+                        hx, hz = rel_spot(state, REL_SPOTS[d][0] * 1.75, REL_SPOTS[d][1], margin=0.7)
+                        hz = max(hz, 2.0)                      # same limit as expand(): room for the rim
+                        if math.dist(want, (hx, hz)) > 1.0:
+                            done = "그쪽엔 농구대를 세울 자리가 부족해서 가장 가까운 곳에 세웠어요"
                     hoop_count += 1
-                    actions.append({"op": "add_hoop", "x": X_CENTER if x is None else x, "z": hz})
-                    said.append("농구대를 세웠어요")
+                    actions.append({"op": "add_hoop", "x": hx, "z": hz})
+                    said.append(done)
+                    if player_frame(state)[1] > hz - 0.8:     # the board always faces -z (the start side)
+                        said.append("농구대 앞면은 항상 시작 위치 쪽을 향해서, 지금 자리에선 옆이나 뒤가 보여요")
             elif has(clause, W_BASKETBALL) or (has(clause, W_SHOOT) and not colors):
                 bbs = [b["id"] for b in state.get("balls", []) if b.get("kind") == "basketball" and b["id"] in pos]
                 bbs += [i for i in new_bb if i not in bbs]
@@ -629,9 +695,15 @@ class RuleBrain:
 SYSTEM_PROMPT = f"""You control a small 3D room rendered in Processing. The user also reaches into the room
 with their real hand (webcam tracking) and can grab, carry and throw the balls.
 
-Room coordinates (metres): x from -{ROOM_W} (left) to {ROOM_W} (right); z from 0 (near the player) to {ROOM_D} (far wall).
-The floor is y = 0. The player stands near x=0, z=0.8 and looks toward +z.
-Useful spots: left x={X_LEFT}, right x={X_RIGHT}, centre x=0 z={Z_MID}, front z={Z_FRONT}, back z={Z_BACK}.
+Room coordinates (metres): x from -{ROOM_W} to {ROOM_W}; z from 0 (the near wall, behind the start position) to
+{ROOM_D} (the far wall). The floor is y = 0. The player starts at x=0, z=0.8 looking toward +z, but walks and turns:
+"player" in the state is where they stand now ("facing" in degrees: 0 = toward +z, 90 = toward +x).
+
+Places the user names are RELATIVE TO THE PLAYER NOW: 앞 = in front of them, 뒤 = behind them, 왼쪽 / 오른쪽 = on their
+left / right, 앞 왼쪽 = ahead and to the left, 멀리 / 저쪽 = far ahead. The state lists these points under "spots"
+(already inside the room): use them as x, z. 가운데 / 중앙 means the centre of the room (x=0, z={Z_MID}).
+Walls named by direction (왼쪽 벽, 오른쪽 벽, 앞 벽, 뒤쪽 벽) are also relative: "walls" in the state says which room
+wall is on each side of the player now. If no place is named, use the defaults below.
 
 You change the room only by calling the apply_actions tool once. Available ops:
   move        {{id, x, z}}                 glide an existing ball to a spot on the floor
@@ -647,15 +719,18 @@ You change the room only by calling the apply_actions tool once. Available ops:
                                            default the newest; one is created if the room has none). One put_in per ball.
                                            Free spots are chosen for you and the balls go in one after another.
   clear_boxes {{tag?}}                     remove boxes; tag "around:<ball id>" for one ring, empty for all
-  add_hoop    {{x?, z?}}                   a basketball hoop (rim 2.3 m high, faces the player). Default x=0, z={HOOP_Z}
-                                           (centre of the far side: "가운데 뒤쪽"). Keep z >= 3.
-                                           (x, z) is the pole; the rim sticks out about 0.5 m toward the player.
+  add_hoop    {{x?, z?}}                   a basketball hoop (rim 2.3 m high). Default x=0, z={HOOP_Z} (centre of the far wall).
+                                           For a named place use "hoop_spots" from the state (farther away than "spots").
+                                           Keep z >= 2. (x, z) is the pole; the board always faces -z (toward the start
+                                           position) and the rim sticks out about 0.5 m that way.
   remove_hoop {{}}                         remove all hoops
   shoot       {{id}}                       throw that ball at the nearest hoop. Needs a hoop: if the room has none and the
                                            user did not ask for one, do not shoot; say a hoop is needed. Shots go one by one.
-  add_scoreboard {{wall, pos?}}            score display on a wall: wall "left" (x=-{ROOM_W}), "right" (x={ROOM_W}) or "back"
-                                           (far wall, z={ROOM_D}). pos = centre along the wall (z for left/right, x for back);
-                                           leave it out to place it next to the hoop. One per wall (a new one replaces it).
+  add_scoreboard {{wall, pos?}}            score display on a room wall: "left" (x=-{ROOM_W}), "right" (x={ROOM_W}), "back"
+                                           (far wall, z={ROOM_D}) or "front" (near wall, z=0). These are room names: turn
+                                           the user's 왼쪽/오른쪽/앞/뒤 벽 into one with "walls" from the state.
+                                           pos = centre along the wall (z for left/right, x for back/front); leave it out
+                                           to place it next to the hoop. One per wall (a new one replaces it).
   remove_scoreboard {{wall?}}              remove the scoreboard on that wall, or all of them
   reset_score {{}}                         set goals / shots / streak back to 0
   set_color   {{id, color}}
@@ -707,7 +782,7 @@ TOOL = {
                         "w": {"type": "number"}, "h": {"type": "number"}, "d": {"type": "number"},
                         "radius": {"type": "number"}, "count": {"type": "integer"},
                         "value": {"type": "number"}, "tag": {"type": "string"}, "kind": {"type": "string"},
-                        "wall": {"type": "string", "enum": ["left", "right", "back"]}, "pos": {"type": "number"},
+                        "wall": {"type": "string", "enum": list(WALLS)}, "pos": {"type": "number"},
                     },
                     "required": ["op"],
                 },
@@ -732,6 +807,20 @@ def compact_state(state):
                   for b in state.get("boxes", [])],
         "gravity": state.get("gravity", 9.8),
         "theme": state.get("theme", "default"),
+        **player_view(state),
+    }
+
+
+def player_view(state):
+    """Where the player is now, plus the player-relative places ready to use (see SYSTEM_PROMPT)."""
+    px, pz, (fx, fz), _ = player_frame(state)
+    return {
+        "player": {"x": round(px, 2), "z": round(pz, 2), "facing": round(math.degrees(math.atan2(fx, fz))) % 360},
+        "spots": {k: list(rel_spot(state, a, r)) for k, (a, r) in REL_SPOTS.items()},
+        "hoop_spots": {k: [x, max(z, 2.0)] for k, (a, r) in REL_SPOTS.items()
+                       for x, z in [rel_spot(state, a * 1.75, r, margin=0.7)]},
+        "walls": {"front": wall_toward(state, 1, 0), "back": wall_toward(state, -1, 0),
+                  "left": wall_toward(state, 0, -1), "right": wall_toward(state, 0, 1)},
     }
 
 

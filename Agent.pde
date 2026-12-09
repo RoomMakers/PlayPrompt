@@ -98,6 +98,9 @@ class AgentLink implements Runnable {
     st.setJSONObject("score", sc);
     st.setFloat("gravity", gravity);
     st.setString("theme", theme);
+    JSONObject pl = new JSONObject();             // 지금 서 있는 곳과 보는 방향: "앞/왼쪽/뒤" 를 사용자 기준으로 풀 때 쓴다
+    pl.setFloat("x", player.x); pl.setFloat("z", player.z); pl.setFloat("yaw", player.yaw);
+    st.setJSONObject("player", pl);
     return st;
   }
 
@@ -190,7 +193,7 @@ class AgentLink implements Runnable {
       hoops.clear();
     } else if (op.equals("add_scoreboard")) {
       String wall = a.getString("wall", "left");
-      if (!wall.equals("right") && !wall.equals("back")) wall = "left";
+      if (!wall.equals("right") && !wall.equals("back") && !wall.equals("front")) wall = "left";
       Scoreboard old = findScoreboard(wall);           // 같은 벽에 이미 있으면 바꿔 단다
       if (old != null) scoreboards.remove(old);
       float p = a.getFloat("pos", Float.NaN);
