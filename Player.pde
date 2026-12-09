@@ -32,17 +32,12 @@ class Player {
     if (moveR) { mx += rx; mz += rz; }
     if (moveL) { mx -= rx; mz -= rz; }
     float len = sqrt(mx * mx + mz * mz);
-    if (len > 0) {
-      x += mx / len * SPEED * dt;
-      z += mz / len * SPEED * dt;
-    }
-    x = constrain(x, -ROOM_W + 0.3, ROOM_W - 0.3);
-    z = constrain(z, 0.3, ROOM_D - 0.3);
+    if (len > 0) movePlayer(x + mx / len * SPEED * dt, z + mz / len * SPEED * dt);   // 벽에 막힘, 열린 문으로는 옆방까지 (Door.pde)
   }
 
   // 농구대가 백보드까지 화면에 다 들어오도록 고개 들기
   void lookAtHoop(Hoop h) {
-    lookPitch = atan2(EYE - 1.9, max(dist(x, z, h.x, h.rimZ()), 0.5));
+    lookPitch = atan2(EYE - 1.9, max(dist(x, z, h.rimX(), h.rimZ()), 0.5));
   }
 
   // 월드 좌표 → 카메라 좌표 (cx: 오른쪽, cy: 위, cz: 앞)

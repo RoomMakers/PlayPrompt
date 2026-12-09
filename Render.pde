@@ -304,6 +304,7 @@ void neonShape(String wall, float[][] pts, color c, float glow) {
 PVector wallPoint(String wall, float along, float h) {
   if (wall.equals("left"))  return new PVector(-ROOM_W + 0.01, h, along);
   if (wall.equals("right")) return new PVector(ROOM_W - 0.01, h, along);
+  if (wall.equals("near"))  return new PVector(along, h, 0.01);           // 처음 등 뒤 벽 (z = 0)
   return new PVector(along, h, ROOM_D - 0.01);
 }
 
@@ -311,12 +312,14 @@ PVector wallPoint(String wall, float along, float h) {
 PVector wallRight(String wall) {
   if (wall.equals("left"))  return new PVector(0, 0, 1);
   if (wall.equals("right")) return new PVector(0, 0, -1);
+  if (wall.equals("near"))  return new PVector(-1, 0, 0);
   return new PVector(1, 0, 0);
 }
 // 그 벽에서 방 안쪽을 향하는 방향
 PVector wallInward(String wall) {
   if (wall.equals("left"))  return new PVector(1, 0, 0);
   if (wall.equals("right")) return new PVector(-1, 0, 0);
+  if (wall.equals("near"))  return new PVector(0, 0, 1);
   return new PVector(0, 0, -1);
 }
 
@@ -538,6 +541,7 @@ void drawRoom() {
   }
   // 정면 벽에 포스터 느낌의 사각형 하나 (기준점 역할). 농구대가 있으면 겹쳐 보여서 안 그림. 우주에선 안 그림
   if (hoops.size() > 0 || space || findWindow("back") != null) return;   // 창문을 달면 그 자리는 창문
+  if (door != null && door.wall.equals("back") && abs(door.pos) < 1.6) return;   // 문이 그 자리에 있으면
   stroke(200, 80, 70); strokeWeight(3);
   line3D(-1, 1.2, ROOM_D, 1, 1.2, ROOM_D);
   line3D(1, 1.2, ROOM_D, 1, 2.4, ROOM_D);
@@ -562,7 +566,8 @@ Drawable hoopPart(float depth, Hoop h, int part) {
   return d;
 }
 
-void drawObjects() {
+// world = 방에 있는 물체(공, 상자, 농구대, 바닥의 망치, 두더지 기계), mine = 내 손과 손에 든 것(망치, 공)
+void drawObjects(boolean world, boolean mine) {
   ArrayList<Drawable> list = new ArrayList<Drawable>();
   for (Ball b : balls) list.add(new Drawable(player.toCamera(b.pos.x, b.pos.y, b.pos.z).z, b, null, false));
   for (Box x : boxes) {
@@ -577,8 +582,9 @@ void drawObjects() {
     list.add(new Drawable(near - 0.01, x, 2));
   }
   for (Hoop h : hoops) {          // 림 안을 지나는 공이 뒤쪽 그물과 앞쪽 그물 사이에 그려지도록 셋으로 나눈다
-    float rc = player.toCamera(h.x, h.RIM_Y, h.rimZ()).z;
-    list.add(hoopPart(player.toCamera(h.x, h.BOARD_BOTTOM + h.BOARD_H / 2, h.boardZ()).z, h, 0));
+    float rc = player.toCamera(h.rimX(), h.RIM_Y, h.rimZ()).z;
+    PVector bc = h.boardCenter();
+    list.add(hoopPart(player.toCamera(bc.x, bc.y, bc.z).z, h, 0));
     list.add(hoopPart(rc + 0.2, h, 1));
     list.add(hoopPart(rc - 0.2, h, 2));
   }
@@ -598,11 +604,13 @@ void drawObjects() {
 
   // 그림자 먼저 (깊이감)
   noStroke();
-  for (Ball b : balls) drawShadow(b.pos, b.r, b.pos.y);
-  if (hand.visible) drawShadow(hand.pos, hand.HAND_R, hand.pos.y);
-  hammer.drawShadow();
+  for (Ball b : balls) if ((b.held ? mine : world)) drawShadow(b.pos, b.r, b.pos.y);
+  if (hand.visible && mine) drawShadow(hand.pos, hand.HAND_R, hand.pos.y);
+  if (hammer.held ? mine : world) hammer.drawShadow();
 
   for (Drawable d : list) {
+    boolean isMine = d.isHand || (d.isHammer && hammer.held) || (d.ball != null && d.ball.held);
+    if (isMine ? !mine : !world) continue;
     if (d.isHand) { if (hand.holding == null) drawHand(); }
     else if (d.isHammer) hammer.draw();
     else if (d.isMole) moleMachine.draw();
@@ -610,6 +618,7 @@ void drawObjects() {
     else if (d.box != null) { if (d.part == 0) drawBox(d.box); else drawBin(d.box, d.part); }
     else drawBall(d.ball);
   }
+  if (!mine) return;
   if (hand.holding != null) drawHand();   // 들고 있을 땐 손가락이 공을 덮도록 맨 위에
   hammer.drawSparks();                    // 때린 자리 번쩍임은 맨 위에
 }

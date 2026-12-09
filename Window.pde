@@ -18,10 +18,10 @@ RoomWindow findWindow(String wall) {
   return null;
 }
 
-float defaultWindowPos(String wall) { return wall.equals("back") ? 0 : ROOM_D / 2; }
+float defaultWindowPos(String wall) { return (wall.equals("back") || wall.equals("near")) ? 0 : ROOM_D / 2; }
 
 void placeWindow(String wall, float pos) {
-  if (!wall.equals("left") && !wall.equals("right")) wall = "back";
+  if (!wall.equals("left") && !wall.equals("right") && !wall.equals("near")) wall = "back";
   RoomWindow old = findWindow(wall);                    // 같은 벽에 있으면 새 자리로
   if (old != null) windows.remove(old);
   windows.add(new RoomWindow(wall, Float.isNaN(pos) ? defaultWindowPos(wall) : pos));

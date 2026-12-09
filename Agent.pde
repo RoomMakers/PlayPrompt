@@ -83,6 +83,7 @@ class AgentLink implements Runnable {
     for (Hoop h : hoops) {
       JSONObject o = new JSONObject();
       o.setFloat("x", h.x); o.setFloat("z", h.z); o.setInt("score", h.score);
+      if (h.wall().length() > 0) o.setString("wall", h.wall());
       hs.append(o);
     }
     st.setJSONArray("hoops", hs);
@@ -115,6 +116,13 @@ class AgentLink implements Runnable {
       ws.append(o);
     }
     st.setJSONArray("windows", ws);
+    if (door != null) {
+      JSONObject d = new JSONObject();
+      d.setString("wall", door.wall); d.setFloat("pos", door.pos);
+      d.setBoolean("open", door.target > 0.01);
+      d.setBoolean("player_in_next_room", !playerInMain());
+      st.setJSONObject("door", d);
+    }
     return st;
   }
 
@@ -200,24 +208,26 @@ class AgentLink implements Runnable {
         balls.add(nb);
       }
     } else if (op.equals("add_hoop")) {
-      Hoop h = new Hoop(a.getFloat("x", 0), a.getFloat("z", 7.2));
+      Hoop h = hoopFor(a);                 // rel / wall 이 있으면 그 벽을 등지고 (Placement.pde), 아니면 x, z 그대로
       hoops.add(h);
       player.lookAtHoop(h);                // 새로 세운 농구대가 보이게
     } else if (op.equals("remove_hoop")) {
       hoops.clear();
     } else if (op.equals("add_scoreboard")) {
-      String wall = a.getString("wall", "left");
-      if (!wall.equals("right") && !wall.equals("back")) wall = "left";
+      WallSpot sp = spotFor(a, 0.85, "scoreboard", "left");   // rel 이 있으면 나 기준 방향 (Placement.pde)
+      String wall = sp.wall;
+      if (!wall.equals("right") && !wall.equals("back") && !wall.equals("near")) wall = "left";
       Scoreboard old = findScoreboard(wall);           // 같은 벽에 이미 있으면 바꿔 단다
       if (old != null) scoreboards.remove(old);
-      float p = a.getFloat("pos", Float.NaN);
+      float p = sp.pos;
       scoreboards.add(new Scoreboard(wall, Float.isNaN(p) ? defaultScoreboardPos(wall) : p));
     } else if (op.equals("remove_scoreboard")) {
       String wall = a.getString("wall", "");
       for (int i = scoreboards.size() - 1; i >= 0; i--)
         if (wall.length() == 0 || scoreboards.get(i).wall.equals(wall)) scoreboards.remove(i);
     } else if (op.equals("add_mole_machine")) {          // 두더지잡기 기계를 벽 쪽에 놓기 (MoleMachine.pde)
-      placeMoleMachine(a.getString("wall", "back"), a.getFloat("pos", Float.NaN));
+      WallSpot sp = spotFor(a, 0.95, "mole", "back");         // rel 이 있으면 나 기준 방향 (Placement.pde)
+      placeMoleMachine(sp.wall, sp.pos);
     } else if (op.equals("start_mole_game")) {           // 30초 게임 시작 (기계가 없으면 먼저 놓음)
       if (moleMachine == null) placeMoleMachine("back", Float.NaN);
       moleMachine.start();
@@ -253,7 +263,8 @@ class AgentLink implements Runnable {
     } else if (op.equals("set_gravity")) {
       gravity = a.getFloat("value", 9.8);
     } else if (op.equals("add_window")) {               // 창문 (Window.pde)
-      placeWindow(a.getString("wall", "back"), a.getFloat("pos", Float.NaN));
+      WallSpot sp = spotFor(a, 1.07, "window", "back");       // rel 이 있으면 나 기준 방향 (Placement.pde)
+      placeWindow(sp.wall, sp.pos);
     } else if (op.equals("open_window") || op.equals("close_window")) {
       if (windows.size() == 0) placeWindow("back", Float.NaN);
       setWindowOpen(a.getString("wall", ""), a.getString("side", "both"), op.equals("open_window"));
@@ -262,6 +273,15 @@ class AgentLink implements Runnable {
       for (int i = windows.size() - 1; i >= 0; i--)
         if (wall.length() == 0 || windows.get(i).wall.equals(wall)) windows.remove(i);
       grabbedWindow = null;
+    } else if (op.equals("add_door")) {                 // 문 + 옆방 (Door.pde). 방향을 안 주면 내 앞
+      if (!a.hasKey("rel") && !a.hasKey("wall")) a.setString("rel", "front");
+      WallSpot sp = spotFor(a, 0.6, "door", "back");
+      placeDoor(sp.wall, sp.pos);
+    } else if (op.equals("open_door") || op.equals("close_door")) {
+      if (door == null) { WallSpot sp = relativeSpot("front", 0.6, "door"); placeDoor(sp.wall, sp.pos); }
+      setDoorOpen(op.equals("open_door"));
+    } else if (op.equals("remove_door")) {
+      removeDoor();
     } else if (op.equals("set_theme")) {                 // 방 겉모습만 바꾸기: default / space / game (Render.pde)
       setTheme(a.getString("theme", "default"));
     } else if (op.equals("reset")) {

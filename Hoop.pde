@@ -1,6 +1,8 @@
 // 농구대: 에이전트가 만든다 (add_hoop). 받침대·기둥·투명 백보드·주황 림·그물.
 // 공은 림/백보드/기둥/받침대에 부딪히고, 림을 위에서 아래로 통과하면 골로 센다.
-// 좌표: (x, z) = 기둥이 서 있는 자리. 백보드와 림은 기둥에서 플레이어 쪽(-z)으로 나와 있다.
+// 좌표: (x, z) = 기둥이 서 있는 자리. 백보드와 림은 기둥에서 (fx, fz) 쪽(방 안쪽)으로 나와 있다.
+//  기본은 (0, -1) = 처음 서 있는 플레이어 쪽. 벽에 붙여 세우면 그 벽을 등지고 방 안쪽을 본다 (네 방향만: 상자 충돌이 축에 맞도록)
+//  농구대 자기 좌표: u = 백보드를 따라 옆으로, w = 기둥에서 방 안쪽으로 (m)
 
 final float SHOT_ASSIST = 0.8;   // 손으로 농구공을 던질 때 림 쪽으로 보정하는 정도 (0 = 보정 없음, 1 = 항상 정확)
 int goalAt = -100000;
@@ -16,25 +18,40 @@ class Hoop {
   int score = 0;
   float swing = 0;                                               // 그물 출렁임 (0..1)
 
-  Hoop(float x, float z) { this.x = x; this.z = z; }
+  float fx = 0, fz = -1;                                        // 림이 나온 쪽 (방 안쪽) 방향
+  final float BOARD_W_AT = 0.22;                                 // 기둥에서 백보드 앞면까지
 
-  float boardZ() { return z - 0.22; }                 // 백보드 앞면
-  float rimZ()   { return boardZ() - 0.06 - RIM_R; }  // 림 중심
-  float baseZ0() { return z - 0.15; }
-  float baseZ1() { return z + 0.6; }
+  Hoop(float x, float z) { this.x = x; this.z = z; }
+  Hoop(float x, float z, float fx, float fz) { this.x = x; this.z = z; this.fx = fx; this.fz = fz; }
+
+  // 자기 좌표 (u, w) → 월드 x, z. 오른쪽 = (-fz, fx)
+  float wX(float u, float w) { return x - u * fz + w * fx; }
+  float wZ(float u, float w) { return z + u * fx + w * fz; }
+  float rimW()  { return BOARD_W_AT + 0.06 + RIM_R; }
+  float rimX()  { return wX(0, rimW()); }               // 림 중심
+  float rimZ()  { return wZ(0, rimW()); }
+  PVector boardCenter() { return new PVector(wX(0, BOARD_W_AT), BOARD_BOTTOM + BOARD_H / 2, wZ(0, BOARD_W_AT)); }
+  // 등지고 있는 벽 (기둥이 그 벽에서 1.5 m 안이면). 아니면 ""
+  String wall() {
+    if (fz < -0.5 && z > ROOM_D - 1.5) return "back";
+    if (fz >  0.5 && z < 1.5) return "near";
+    if (fx >  0.5 && x < -ROOM_W + 1.5) return "left";
+    if (fx < -0.5 && x >  ROOM_W - 1.5) return "right";
+    return "";
+  }
 
   void update() { swing *= 0.94; }
 
   void collide(Ball b) {
     // 1) 림: 가는 고리 위에서 공 중심에 가장 가까운 점과 충돌
-    float dx = b.pos.x - x, dz = b.pos.z - rimZ();
+    float dx = b.pos.x - rimX(), dz = b.pos.z - rimZ();
     float hd = sqrt(dx * dx + dz * dz);
     float ux = hd > 1e-4 ? dx / hd : 1, uz = hd > 1e-4 ? dz / hd : 0;
-    if (bounceOff(b, x + ux * RIM_R, RIM_Y, rimZ() + uz * RIM_R, TUBE, 0.5)) swing = max(swing, 0.5);
+    if (bounceOff(b, rimX() + ux * RIM_R, RIM_Y, rimZ() + uz * RIM_R, TUBE, 0.5)) swing = max(swing, 0.5);
     // 2) 백보드  3) 기둥  4) 받침대
-    bounceBox(b, x - BOARD_W / 2, x + BOARD_W / 2, BOARD_BOTTOM, BOARD_BOTTOM + BOARD_H, boardZ(), boardZ() + BOARD_T, 0.7);
+    bounceLocalBox(b, -BOARD_W / 2, BOARD_W / 2, BOARD_BOTTOM, BOARD_BOTTOM + BOARD_H, BOARD_W_AT - BOARD_T, BOARD_W_AT, 0.7);
     bounceOff(b, x, constrain(b.pos.y, 0, POLE_TOP), z, POLE_R, 0.5);
-    bounceBox(b, x - 0.3, x + 0.3, 0, BASE_H, baseZ0(), baseZ1(), 0.4);
+    bounceLocalBox(b, -0.3, 0.3, 0, BASE_H, -0.6, 0.15, 0.4);
     // 5) 그물: 림 아래 원뿔 안에서는 공이 느려지고 가운데로 모인다
     float depth = RIM_Y - b.pos.y;
     if (depth > 0 && depth < NET_DEPTH + b.r) {
@@ -65,6 +82,12 @@ class Hoop {
     return true;
   }
 
+  // 자기 좌표로 준 상자 → 월드 상자 (네 방향만 쓰므로 축에 맞는 상자 그대로)
+  void bounceLocalBox(Ball b, float u0, float u1, float y0, float y1, float w0, float w1, float restitution) {
+    float ax = wX(u0, w0), bx = wX(u1, w1), az = wZ(u0, w0), bz = wZ(u1, w1);
+    bounceBox(b, min(ax, bx), max(ax, bx), y0, y1, min(az, bz), max(az, bz), restitution);
+  }
+
   // 직육면체와 공의 충돌
   void bounceBox(Ball b, float x0, float x1, float y0, float y1, float z0, float z1, float restitution) {
     float cx = constrain(b.pos.x, x0, x1), cy = constrain(b.pos.y, y0, y1), cz = constrain(b.pos.z, z0, z1);
@@ -84,7 +107,7 @@ class Hoop {
   // 공이 지난 프레임엔 림 위, 지금은 림 아래이고 림 안쪽을 지났으면 골
   void checkScore(Ball b, float prevY) {
     if (prevY < RIM_Y || b.pos.y >= RIM_Y) return;
-    if (dist(b.pos.x, b.pos.z, x, rimZ()) > RIM_R - b.r * 0.3) return;
+    if (dist(b.pos.x, b.pos.z, rimX(), rimZ()) > RIM_R - b.r * 0.3) return;
     score++;
     goals++;
     if (b.shotActive) { streak++; bestStreak = max(bestStreak, streak); }
@@ -97,7 +120,7 @@ class Hoop {
 
   // from 에서 던져서 림 한가운데로 떨어지는 속도 (error = 무작위 오차 비율)
   PVector shotVelocity(PVector from, float error) {
-    float dx = x - from.x, dy = RIM_Y + 0.03 - from.y, dz = rimZ() - from.z;
+    float dx = rimX() - from.x, dy = RIM_Y + 0.03 - from.y, dz = rimZ() - from.z;
     float dh = sqrt(dx * dx + dz * dz);
     float g = max(gravity, 0.5);
     float T = max(0.55 + 0.11 * dh, sqrt(2 * max(dy, 0.05) / g) * 1.3);   // 림에 내려오면서 들어가도록 충분히 높게
@@ -116,7 +139,7 @@ class Hoop {
 
 Hoop nearestHoop(PVector p) {
   Hoop best = null; float bd = 1e9;
-  for (Hoop h : hoops) { float d = dist(p.x, p.z, h.x, h.rimZ()); if (d < bd) { bd = d; best = h; } }
+  for (Hoop h : hoops) { float d = dist(p.x, p.z, h.rimX(), h.rimZ()); if (d < bd) { bd = d; best = h; } }
   return best;
 }
 
@@ -139,50 +162,60 @@ boolean behindAxis(float wx, float wy, float wz, float cx, float cz) {
 
 // 받침대 + 기둥 + 팔 + 백보드
 void drawHoopStructure(Hoop h) {
-  boolean front = player.z < h.boardZ();
-  drawCuboid(h.x - 0.3, h.x + 0.3, h.BASE_H, h.baseZ0(), h.baseZ1(), 48, 50, 56);
+  PVector bc = h.boardCenter();
+  boolean front = (player.x - bc.x) * h.fx + (player.z - bc.z) * h.fz > 0;    // 백보드 앞(림 쪽)에 서 있음
+  float bx0 = h.wX(-0.3, -0.6), bx1 = h.wX(0.3, 0.15), bz0 = h.wZ(-0.3, -0.6), bz1 = h.wZ(0.3, 0.15);
+  drawCuboid(min(bx0, bx1), max(bx0, bx1), h.BASE_H, min(bz0, bz1), max(bz0, bz1), 48, 50, 56);
   if (!front) drawBoard(h);
   strokeCap(SQUARE);
   stroke(30, 31, 35);
   strokeWeight(max(1, 0.025 * pxPerM(h.x, 0.5, h.z)));                     // 비스듬한 지지대
-  line3D(h.x, 0.75, h.z, h.x - 0.22, h.BASE_H, h.z + 0.5);
-  line3D(h.x, 0.75, h.z, h.x + 0.22, h.BASE_H, h.z + 0.5);
+  line3D(h.x, 0.75, h.z, h.wX(-0.22, -0.5), h.BASE_H, h.wZ(-0.22, -0.5));
+  line3D(h.x, 0.75, h.z, h.wX(0.22, -0.5), h.BASE_H, h.wZ(0.22, -0.5));
   strokeWeight(max(2, 2 * h.POLE_R * pxPerM(h.x, 1.2, h.z)));              // 기둥
   line3D(h.x, h.BASE_H, h.z, h.x, h.POLE_TOP, h.z);
   stroke(70, 72, 78); strokeWeight(max(1, 0.012 * pxPerM(h.x, 1.2, h.z)));  // 기둥 이음새
-  for (float y = 0.9; y < h.POLE_TOP; y += 0.55) line3D(h.x - h.POLE_R, y, h.z, h.x + h.POLE_R, y, h.z);
+  for (float y = 0.9; y < h.POLE_TOP; y += 0.55)
+    line3D(h.wX(-h.POLE_R, 0), y, h.wZ(-h.POLE_R, 0), h.wX(h.POLE_R, 0), y, h.wZ(h.POLE_R, 0));
   stroke(30, 31, 35); strokeWeight(max(1.5, 0.04 * pxPerM(h.x, 2.4, h.z))); // 백보드를 잡는 팔
-  line3D(h.x, h.POLE_TOP - 0.05, h.z, h.x, h.POLE_TOP - 0.05, h.boardZ() + h.BOARD_T);
-  line3D(h.x, h.BOARD_BOTTOM + 0.15, h.z, h.x, h.BOARD_BOTTOM + 0.15, h.boardZ() + h.BOARD_T);
+  float aw = h.BOARD_W_AT - h.BOARD_T;
+  line3D(h.x, h.POLE_TOP - 0.05, h.z, h.wX(0, aw), h.POLE_TOP - 0.05, h.wZ(0, aw));
+  line3D(h.x, h.BOARD_BOTTOM + 0.15, h.z, h.wX(0, aw), h.BOARD_BOTTOM + 0.15, h.wZ(0, aw));
   strokeCap(ROUND);
   if (front) drawBoard(h);
 }
 
 // 투명 백보드: 반투명 판 + 검은 테두리 + 흰 안쪽 사각형 + 조명 반사
 void drawBoard(Hoop h) {
-  float x0 = h.x - h.BOARD_W / 2, x1 = h.x + h.BOARD_W / 2, y0 = h.BOARD_BOTTOM, y1 = y0 + h.BOARD_H, bz = h.boardZ();
-  float px = pxPerM(h.x, (y0 + y1) / 2, bz);
-  PVector a = project(player.toCamera(x0, y0, bz)), b = project(player.toCamera(x1, y0, bz));
-  PVector c = project(player.toCamera(x1, y1, bz)), d = project(player.toCamera(x0, y1, bz));
+  float u0 = -h.BOARD_W / 2, u1 = h.BOARD_W / 2, y0 = h.BOARD_BOTTOM, y1 = y0 + h.BOARD_H, w = h.BOARD_W_AT;
+  PVector bc = h.boardCenter();
+  float px = pxPerM(bc.x, bc.y, bc.z);
+  PVector a = project(player.toCamera(h.wX(u0, w), y0, h.wZ(u0, w))), b = project(player.toCamera(h.wX(u1, w), y0, h.wZ(u1, w)));
+  PVector c = project(player.toCamera(h.wX(u1, w), y1, h.wZ(u1, w))), d = project(player.toCamera(h.wX(u0, w), y1, h.wZ(u0, w)));
   if (a != null && b != null && c != null && d != null) {
     noStroke(); fill(215, 232, 245, 85);
     quad(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y);
   }
   stroke(255, 255, 255, 60); strokeWeight(max(1, 0.06 * px));                // 조명 반사
-  line3D(x0 + 0.2, y1 - 0.08, bz - 0.001, x0 + 0.42, y0 + 0.2, bz - 0.001);
-  line3D(x1 - 0.32, y1 - 0.1, bz - 0.001, x1 - 0.18, y1 - 0.38, bz - 0.001);
+  boardLine(h, u0 + 0.2, y1 - 0.08, u0 + 0.42, y0 + 0.2, w + 0.001);
+  boardLine(h, u1 - 0.32, y1 - 0.1, u1 - 0.18, y1 - 0.38, w + 0.001);
   stroke(238, 242, 246, 230); strokeWeight(max(1, 0.022 * px));             // 슈팅 사각형
-  float sx0 = h.x - 0.26, sx1 = h.x + 0.26, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.4, sz = bz - 0.002;
-  line3D(sx0, sy0, sz, sx1, sy0, sz); line3D(sx1, sy0, sz, sx1, sy1, sz);
-  line3D(sx1, sy1, sz, sx0, sy1, sz); line3D(sx0, sy1, sz, sx0, sy0, sz);
+  float s0 = -0.26, s1 = 0.26, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.4, sw = w + 0.002;
+  boardLine(h, s0, sy0, s1, sy0, sw); boardLine(h, s1, sy0, s1, sy1, sw);
+  boardLine(h, s1, sy1, s0, sy1, sw); boardLine(h, s0, sy1, s0, sy0, sw);
   stroke(22, 22, 26); strokeWeight(max(2, 0.055 * px));                     // 테두리
-  line3D(x0, y0, bz, x1, y0, bz); line3D(x1, y0, bz, x1, y1, bz);
-  line3D(x1, y1, bz, x0, y1, bz); line3D(x0, y1, bz, x0, y0, bz);
+  boardLine(h, u0, y0, u1, y0, w); boardLine(h, u1, y0, u1, y1, w);
+  boardLine(h, u1, y1, u0, y1, w); boardLine(h, u0, y1, u0, y0, w);
+}
+
+// 백보드 면(기둥에서 w 만큼 안쪽) 위의 선 (u, y) → (u, y)
+void boardLine(Hoop h, float ua, float ya, float ub, float yb, float w) {
+  line3D(h.wX(ua, w), ya, h.wZ(ua, w), h.wX(ub, w), yb, h.wZ(ub, w));
 }
 
 // 림 + 그물. back = true 면 카메라에서 먼 쪽 절반(공보다 먼저), false 면 가까운 쪽 절반(공 다음)
 void drawHoopRim(Hoop h, boolean back) {
-  float cx = h.x, cz = h.rimZ(), ry = h.RIM_Y, t = millis() / 1000.0;
+  float cx = h.rimX(), cz = h.rimZ(), ry = h.RIM_Y, t = millis() / 1000.0;
   int N = h.NET_N, L = h.NET_LEVELS;
   PVector[][] node = new PVector[N][L + 1];
   for (int k = 0; k <= L; k++) {
@@ -198,9 +231,11 @@ void drawHoopRim(Hoop h, boolean back) {
   float px = pxPerM(cx, ry - 0.2, cz);
   if (back) {                                                                // 림 받침 (백보드 쪽)
     stroke(205, 72, 30); strokeWeight(max(1.5, 0.02 * px));
-    line3D(cx - 0.07, ry, h.boardZ(), cx - 0.06, ry, cz + h.RIM_R);
-    line3D(cx + 0.07, ry, h.boardZ(), cx + 0.06, ry, cz + h.RIM_R);
-    line3D(cx, ry - 0.12, h.boardZ(), cx, ry, cz + h.RIM_R * 0.85);
+    float bw = h.BOARD_W_AT, rb = h.rimW() - h.RIM_R;
+    line3D(h.wX(-0.07, bw), ry, h.wZ(-0.07, bw), h.wX(-0.06, rb), ry, h.wZ(-0.06, rb));
+    line3D(h.wX(0.07, bw), ry, h.wZ(0.07, bw), h.wX(0.06, rb), ry, h.wZ(0.06, rb));
+    float rb2 = h.rimW() - h.RIM_R * 0.85;
+    line3D(h.wX(0, bw), ry - 0.12, h.wZ(0, bw), h.wX(0, rb2), ry, h.wZ(0, rb2));
   }
   // 그물: 위는 빨강, 가운데 흰색, 아래 파랑
   int[] band = { color(225, 62, 50), color(240, 240, 240), color(240, 240, 240), color(50, 80, 205) };

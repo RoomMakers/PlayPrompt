@@ -21,7 +21,7 @@ PFont pickFont(String[] names, int size) {
 }
 
 class Scoreboard {
-  String wall;                   // "left" | "right" | "back"
+  String wall;                   // "left" | "right" | "back" | "near"(처음 등 뒤 벽)
   float pos;                     // 벽을 따라 판 가운데 위치 (left/right: z, back: x)
   final float W = 1.7, H = 0.95, Y0 = 1.55;   // 판 크기(m), 아래 모서리 높이
   final int FW = 480, FH = 268, NS = 24;      // 얼굴 해상도, 원근용 띠 개수
@@ -32,8 +32,9 @@ class Scoreboard {
 
   Scoreboard(String wall, float pos) {
     this.wall = wall;
-    float lim = wall.equals("back") ? ROOM_W - W / 2 - 0.1 : ROOM_D - W / 2 - 0.1;
-    this.pos = constrain(pos, wall.equals("back") ? -lim : W / 2 + 0.3, lim);
+    boolean alongX = wall.equals("back") || wall.equals("near");
+    float lim = alongX ? ROOM_W - W / 2 - 0.1 : ROOM_D - W / 2 - 0.1;
+    this.pos = constrain(pos, alongX ? -lim : W / 2 + 0.3, lim);
   }
 
   // 판 위의 점: u = 0(보는 사람 기준 왼쪽)..1(오른쪽), v = 0(아래)..1(위)
@@ -41,6 +42,7 @@ class Scoreboard {
     float y = Y0 + v * H, off = (u - 0.5) * W;
     if (wall.equals("left"))  return new PVector(-ROOM_W + 0.02, y, pos + off);
     if (wall.equals("right")) return new PVector( ROOM_W - 0.02, y, pos - off);
+    if (wall.equals("near"))  return new PVector(pos - off, y, 0.02);
     return new PVector(pos + off, y, ROOM_D - 0.02);
   }
 
@@ -123,7 +125,8 @@ class Scoreboard {
 float defaultScoreboardPos(String wall) {
   Hoop h = hoops.size() > 0 ? hoops.get(0) : null;
   if (wall.equals("back")) return h == null ? -2.2 : (h.x <= 0 ? h.x + 2.2 : h.x - 2.2);
-  return h == null ? 5.0 : h.rimZ() - 1.2;
+  if (wall.equals("near")) return 0;
+  return h == null || !h.wall().equals("") && !h.wall().equals("back") ? 5.0 : h.rimZ() - 1.2;
 }
 
 Scoreboard findScoreboard(String wall) {

@@ -57,6 +57,7 @@ void resetScene() {
   moleMachine = null;
   windows.clear();
   grabbedWindow = null;
+  door = null;
   hammer.reset();
   gravity = 9.8;
   theme = "default";
@@ -81,6 +82,7 @@ void draw() {
   } else if (fistStart && hand.holding == null && hammer.canGrab()) {
     hammer.pickUp();
     hand.wasPinch = hand.pinch;
+  } else if (doorHandInteract()) {            // 문 손잡이를 집으면 열기/닫기 (Door.pde)
   } else if (windowHandInteract()) {          // 창문 손잡이를 집어서 옆으로 당기면 열림 (Window.pde)
   } else {
     hand.interact(balls, dt);
@@ -90,6 +92,7 @@ void draw() {
   for (Box x : boxes) x.update();
   for (Hoop h : hoops) h.update();
   for (RoomWindow w : windows) w.update();
+  if (door != null) door.update();
   for (int i = balls.size() - 1; i >= 0; i--) balls.get(i).update(dt);
   resolveBallCollisions();
   if (moleMachine != null) {                   // 두더지잡기: 두더지 오르내리기, 망치로 잡기, 공이 기계를 뚫지 않게
@@ -105,10 +108,16 @@ void draw() {
   }
 
   drawBackdrop();                              // 배경 (테마: 기본 / 우주 / 게임방, Render.pde)
+  boolean inMainRoom = drawDoorBefore();       // 문이 있으면: 옆방 → 이 방 벽 칠하기 → 문 (Door.pde)
   drawRoom();
   for (RoomWindow w : windows) w.draw();      // 벽의 창문 (Window.pde)
   for (Scoreboard s : scoreboards) s.draw();   // 벽에 붙어 있으니 다른 물체보다 먼저
-  drawObjects();
+  if (inMainRoom) drawObjects(true, true);
+  else {                                       // 옆방에 있으면: 원래 방 물체 → 옆방(벽 칠하기) → 내 손·든 것
+    drawObjects(true, false);
+    drawDoorAfter();
+    drawObjects(false, true);
+  }
   drawHUD();
   agent.draw();
   drawGoalPopup();
@@ -176,6 +185,10 @@ void keyPressed() {
     RoomWindow w = findWindow("back");
     if (w == null) placeWindow("back", Float.NaN);
     else setWindowOpen("back", "both", w.targetL < 0.1 && w.targetR < 0.1);
+  }
+  if (isKey(69, 'e', 'ㄷ')) {                   // 문 (테스트용): 없으면 내 앞 벽에 달고, 있으면 열기/닫기
+    if (door == null) { WallSpot s = relativeSpot("front", 0.75, "door"); placeDoor(s.wall, s.pos); }
+    else door.target = door.target > 0.01 ? 0 : door.MAX_OPEN;
   }
   if (isKey(84, 't', 'ㅅ')) {                   // 방 테마 (테스트용): 기본 → 우주 → 게임방 → 기본
     setTheme(theme.equals("default") ? "space" : theme.equals("space") ? "game" : "default");

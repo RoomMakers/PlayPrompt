@@ -1,7 +1,8 @@
 // 두더지잡기 기계: 벽에 붙은 오락기. 윗면 구멍 9개(3×3)에서 두더지가 올라오고, 망치로 내리쳐서 잡는다
 //
 //  "두더지잡기"            → 기계가 벽 쪽에 나타남 (에이전트 op: add_mole_machine {wall, pos})
-//                            wall = back(정면 먼 벽, 기본) / left / right,  pos = 벽을 따라 놓을 위치
+//                            wall = back(정면 먼 벽, 기본) / left / right / near(처음 등 뒤 벽),  pos = 벽을 따라 놓을 위치
+//  "내 앞에 / 왼쪽에 두더지잡기" → op 에 rel 이 붙어 옴 → 나 기준 그 방향 벽에 (Placement.pde)
 //  "두더지잡기 시작해줘"   → 30초 게임 시작, 두더지가 무작위로 올라옴 (op: start_mole_game)
 //  벽의 START 버튼         → 망치(또는 손)로 치면 게임 시작
 //  "두더지잡기 치워줘"     → 기계 없애기 (op: remove_mole_machine)
@@ -86,11 +87,15 @@ class MoleMachine {
     if (wall.equals("left")) {
       B = new PVector(-1, 0, 0);
       x = -ROOM_W + D / 2 + WALL_GAP;
-      z = Float.isNaN(pos) ? 5.0 : constrain(pos, W / 2 + 1.0, ROOM_D - W / 2 - 0.2);
+      z = Float.isNaN(pos) ? 5.0 : constrain(pos, W / 2 + 0.2, ROOM_D - W / 2 - 0.2);
     } else if (wall.equals("right")) {
       B = new PVector(1, 0, 0);
       x = ROOM_W - D / 2 - WALL_GAP;
-      z = Float.isNaN(pos) ? 5.0 : constrain(pos, W / 2 + 1.0, ROOM_D - W / 2 - 0.2);
+      z = Float.isNaN(pos) ? 5.0 : constrain(pos, W / 2 + 0.2, ROOM_D - W / 2 - 0.2);
+    } else if (wall.equals("near")) {                  // 처음 서 있던 곳 등 뒤 벽 (z = 0)
+      B = new PVector(0, 0, -1);
+      z = D / 2 + WALL_GAP;
+      x = Float.isNaN(pos) ? 0 : constrain(pos, -ROOM_W + W / 2 + 0.2, ROOM_W - W / 2 - 0.2);
     } else {
       wall = "back";
       B = new PVector(0, 0, 1);

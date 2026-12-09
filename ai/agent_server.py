@@ -57,7 +57,9 @@ CLAUDE_CODE_TIMEOUT = 60
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
 X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
 Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
-MOLE_WALLS = ("back", "left", "right")   # whack-a-mole machine stands against a wall (default back, left of the hoop)
+WALLS = ("back", "left", "right", "near")  # near = the wall behind the start spot (z = 0)
+RELS = ("front", "left", "right", "behind")  # relative to where the player stands and looks (the sketch works out the wall)
+MOLE_WALLS = WALLS   # whack-a-mole machine stands against a wall (default back, left of the hoop)
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
 THEMES = ("default", "space", "game")      # room look: 기본 / 우주 / 게임방 (Render.pde drawBackdrop)
@@ -201,8 +203,16 @@ def expand(actions, state):
             out.append({"op": "create_ball", "id": new_id, "color": color, "kind": kind,
                         "x": round(x, 2), "z": round(z, 2), "r": r})
         elif op == "add_hoop":
-            out.append({"op": "add_hoop", "x": round(clamp(float(a.get("x", 0)), -ROOM_W + 0.7, ROOM_W - 0.7), 2),
-                        "z": round(clamp(float(a.get("z", HOOP_Z)), 2.0, ROOM_D - 0.6), 2)})
+            if a.get("rel") in RELS:                                      # 나 기준 방향의 벽을 등지고 (스케치가 계산)
+                out.append({"op": "add_hoop", "rel": a["rel"]})
+            elif a.get("wall") in WALLS:                                  # 그 벽을 등지고, 방 안쪽을 보고
+                hp = {"op": "add_hoop", "wall": a["wall"]}
+                if isinstance(a.get("pos"), (int, float)):
+                    hp["pos"] = round(float(a["pos"]), 2)
+                out.append(hp)
+            else:
+                out.append({"op": "add_hoop", "x": round(clamp(float(a.get("x", 0)), -ROOM_W + 0.7, ROOM_W - 0.7), 2),
+                            "z": round(clamp(float(a.get("z", HOOP_Z)), 2.0, ROOM_D - 0.6), 2)})
             hoops += 1
         elif op == "remove_hoop":
             out.append({"op": "remove_hoop"})
@@ -210,8 +220,10 @@ def expand(actions, state):
         elif op == "add_mole_machine":
             wall = a.get("wall") if a.get("wall") in MOLE_WALLS else "back"
             mm = {"op": "add_mole_machine", "wall": wall}
-            if isinstance(a.get("pos"), (int, float)):                    # along the wall: x for back, z for left/right
-                mm["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 0.95, ROOM_W - 0.95) if wall == "back"
+            if a.get("rel") in RELS:                                      # 나 기준 방향: 벽·위치는 스케치가 계산
+                mm = {"op": "add_mole_machine", "rel": a["rel"]}
+            elif isinstance(a.get("pos"), (int, float)):                    # along the wall: x for back, z for left/right
+                mm["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 0.95, ROOM_W - 0.95) if wall in ("back", "near")
                                   else clamp(float(a["pos"]), 1.8, ROOM_D - 0.95), 2)
             out.append(mm)
             mole = True
@@ -224,13 +236,15 @@ def expand(actions, state):
             out.append({"op": "remove_mole_machine"})
             mole = False
         elif op == "add_scoreboard":
-            wall = a.get("wall") if a.get("wall") in ("left", "right", "back") else "left"
+            wall = a.get("wall") if a.get("wall") in WALLS else "left"
             sb = {"op": "add_scoreboard", "wall": wall}
-            if isinstance(a.get("pos"), (int, float)):
+            if a.get("rel") in RELS:
+                sb = {"op": "add_scoreboard", "rel": a["rel"]}
+            elif isinstance(a.get("pos"), (int, float)):
                 sb["pos"] = round(float(a["pos"]), 2)
             out.append(sb)
         elif op == "remove_scoreboard":
-            out.append({"op": "remove_scoreboard", "wall": a.get("wall") if a.get("wall") in ("left", "right", "back") else ""})
+            out.append({"op": "remove_scoreboard", "wall": a.get("wall") if a.get("wall") in WALLS else ""})
         elif op == "reset_score":
             out.append({"op": "reset_score"})
         elif op == "shoot":
@@ -285,19 +299,33 @@ def expand(actions, state):
         elif op == "set_gravity":
             out.append({"op": "set_gravity", "value": clamp(float(a.get("value", 9.8)), 0.0, 30.0)})
         elif op == "add_window":
-            wall = a.get("wall") if a.get("wall") in ("back", "left", "right") else "back"
+            wall = a.get("wall") if a.get("wall") in WALLS else "back"
             w = {"op": "add_window", "wall": wall}
-            if isinstance(a.get("pos"), (int, float)):                    # along the wall: x for back, z for left/right
-                w["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 1.2, ROOM_W - 1.2) if wall == "back"
+            if a.get("rel") in RELS:
+                w = {"op": "add_window", "rel": a["rel"]}
+            elif isinstance(a.get("pos"), (int, float)):                  # along the wall: x for back/near, z for left/right
+                w["pos"] = round(clamp(float(a["pos"]), -ROOM_W + 1.2, ROOM_W - 1.2) if wall in ("back", "near")
                                  else clamp(float(a["pos"]), 1.2, ROOM_D - 1.2), 2)
             out.append(w)
         elif op in ("open_window", "close_window"):
             w = {"op": op, "side": a.get("side") if a.get("side") in ("left", "right", "both") else "both"}
-            if a.get("wall") in ("back", "left", "right"):
+            if a.get("wall") in WALLS:
                 w["wall"] = a["wall"]
             out.append(w)
+        elif op == "add_door":                                           # 문 + 옆방 (한 개만, 새로 달면 옮겨짐)
+            if a.get("rel") in RELS:
+                out.append({"op": "add_door", "rel": a["rel"]})
+            elif a.get("wall") in WALLS:
+                d = {"op": "add_door", "wall": a["wall"]}
+                if isinstance(a.get("pos"), (int, float)):
+                    d["pos"] = round(float(a["pos"]), 2)
+                out.append(d)
+            else:
+                out.append({"op": "add_door", "rel": "front"})
+        elif op in ("open_door", "close_door", "remove_door"):
+            out.append({"op": op})
         elif op == "remove_window":
-            out.append({"op": "remove_window", "wall": a.get("wall") if a.get("wall") in ("back", "left", "right") else ""})
+            out.append({"op": "remove_window", "wall": a.get("wall") if a.get("wall") in WALLS else ""})
         elif op == "set_theme" and a.get("theme") in THEMES:               # only the look of the room changes
             out.append({"op": "set_theme", "theme": a["theme"]})
         elif op == "reset":
@@ -343,9 +371,36 @@ W_SPACE = ["우주", "은하", "행성", "space", "galaxy"]
 W_GAME = ["게임방", "게임 방", "게임장", "오락실", "피시방", "pc방", "arcade", "game room", "gameroom", "네온"]
 W_DEFAULT = ["기본", "원래", "처음", "보통", "default"]
 W_WINDOW = ["창문", "window"]
+NOT_DOOR = ["창문", "문장", "질문", "주문", "문제", "문자", "문의", "방문", "문구", "소문", "신문"]
+
+
+def is_door(clause):
+    """'문' 이 들어 있지만 창문·질문 같은 다른 낱말이 아닐 때"""
+    t = clause
+    for w in NOT_DOOR:
+        t = t.replace(w, "")
+    return "문" in t or "door" in t
 W_OPEN = ["열어", "열기", "열고", "열자", "열어줘", "열려", "open"]
 W_CLOSE = ["닫아", "닫기", "닫고", "닫자", "닫아줘", "close", "shut"]
 THEME_KO = {"default": "기본", "space": "우주", "game": "게임방"}
+
+
+REL_KO = {"front": "앞쪽", "left": "왼쪽", "right": "오른쪽", "behind": "뒤쪽"}
+
+
+def find_rel(clause):
+    """'내 앞에 / 왼쪽에 / 오른쪽에 / 뒤에' 처럼 벽 이름 없이 말하면 나 기준 방향. '왼쪽 벽에' 처럼 벽을 말하면 None"""
+    if "벽" in clause or "wall" in clause:
+        return None
+    if has(clause, ["왼쪽", "왼편", "좌측", "left"]):
+        return "left"
+    if has(clause, ["오른쪽", "오른편", "우측", "right"]):
+        return "right"
+    if has(clause, ["뒤에", "뒤쪽", "뒷쪽", "등 뒤", "뒤로", "behind"]):
+        return "behind"
+    if has(clause, ["앞에", "앞쪽", "앞으로", "정면", "눈앞", "in front"]):
+        return "front"
+    return None
 
 
 def has(text, words):
@@ -421,6 +476,8 @@ class RuleBrain:
         new_bb = []                                   # basketballs created earlier in this sentence
         hoop_count = len(state.get("hoops", []))
         last_window = False
+        last_mole = False
+        last_door = False
 
         for clause in split_clauses(low):
             colors = find_colors(clause)
@@ -433,6 +490,10 @@ class RuleBrain:
 
             window_clause = has(clause, W_WINDOW) or (last_window and (has(clause, W_OPEN) or has(clause, W_CLOSE)))
             last_window = window_clause                   # "창문 달고 열어줘": 두 번째 조각도 창문 이야기
+            door_clause = not window_clause and (is_door(clause) or
+                                                 (last_door and (has(clause, W_OPEN) or has(clause, W_CLOSE))))
+            last_door = door_clause                       # "문 달고 열어줘"
+            mole_before, last_mole = last_mole, has(clause, W_MOLE)
             if window_clause:
                 # "창문 설치해줘" / "그 네모칸에 창문 달아줘" / "왼쪽 창문 열어줘" / "창문 닫아줘" / "창문 치워줘"
                 side = ("left" if has(clause, ["왼쪽 창", "왼쪽 짝", "왼쪽만", "왼짝", "left"]) else
@@ -449,11 +510,35 @@ class RuleBrain:
                 elif has(clause, W_CLOSE):
                     actions.append(dict({"op": "close_window", "side": side}, **({"wall": wall} if wall else {})))
                     said.append(f"{side_ko}창문을 닫았어요")
+                elif find_rel(clause) and side == "both":   # "창문 내 오른쪽에 설치해줘": 나 기준 방향의 벽
+                    rel = find_rel(clause)
+                    actions.append({"op": "add_window", "rel": rel})
+                    said.append(f"내 {REL_KO[rel]} 벽에 창문을 달았어요. 손잡이를 집어 옆으로 당기거나 '창문 열어줘' 라고 하면 열려요")
                 else:
                     wall = wall or "back"
                     actions.append({"op": "add_window", "wall": wall})
                     said.append(("정면 벽 네모칸" if wall == "back" else {"left": "왼쪽 벽", "right": "오른쪽 벽"}[wall])
                                 + "에 창문을 달았어요. 손잡이를 집어 옆으로 당기거나 '창문 열어줘' 라고 하면 열려요")
+            elif door_clause:
+                # "문 설치해줘" / "내 왼쪽에 문 달아줘" / "문 열어줘" / "문 닫아줘" / "문 치워줘"
+                if has(clause, W_REMOVE):
+                    actions.append({"op": "remove_door"})
+                    said.append("문을 치웠어요")
+                elif has(clause, W_OPEN):
+                    actions.append({"op": "open_door"})
+                    said.append("문을 열었어요. 걸어서 옆방으로 갈 수 있어요")
+                elif has(clause, W_CLOSE):
+                    actions.append({"op": "close_door"})
+                    said.append("문을 닫았어요")
+                elif "벽" in clause and has(clause, ["왼쪽", "좌측", "오른쪽", "우측", "뒷벽", "정면", "앞벽"]):
+                    wall = ("left" if has(clause, ["왼쪽", "좌측"]) else "right" if has(clause, ["오른쪽", "우측"]) else "back")
+                    actions.append({"op": "add_door", "wall": wall})
+                    said.append({"left": "왼쪽", "right": "오른쪽", "back": "정면"}[wall]
+                                + " 벽에 문을 달았어요. 손잡이를 집거나 '문 열어줘' 라고 하면 열려요")
+                else:
+                    rel = find_rel(clause) or "front"
+                    actions.append({"op": "add_door", "rel": rel})
+                    said.append(f"내 {REL_KO[rel]} 벽에 문을 달았어요. 손잡이를 집거나 '문 열어줘' 라고 하면 열리고, 걸어서 옆방으로 갈 수 있어요")
             elif has(clause, W_SPACE) or has(clause, W_GAME) or has(clause, W_THEME):
                 # "우주 분위기로 바꿔줘" / "게임방 배경으로" / "기본 배경으로": only the look of the room changes
                 theme = ("space" if has(clause, W_SPACE) else "game" if has(clause, W_GAME) else
@@ -470,6 +555,9 @@ class RuleBrain:
                 self.reset()
                 actions.append({"op": "reset"})
                 said.append("처음 상태로 되돌렸어요")
+            elif mole_before and has(clause, W_START) and not has(clause, W_REMOVE):   # "두더지잡기 설치하고 시작해줘"
+                actions.append({"op": "start_mole_game"})
+                said.append("두더지잡기 시작! 30초 동안 망치로 두더지를 잡아보세요")
             elif has(clause, W_MOLE):
                 if has(clause, W_REMOVE):
                     actions.append({"op": "remove_mole_machine"})
@@ -477,6 +565,10 @@ class RuleBrain:
                 elif has(clause, W_START):
                     actions.append({"op": "start_mole_game"})
                     said.append("두더지잡기 시작! 30초 동안 망치로 두더지를 잡아보세요")
+                elif find_rel(clause):                   # "내 앞에 / 왼쪽에 두더지잡기 설치해줘": 나 기준 방향의 벽
+                    rel = find_rel(clause)
+                    actions.append({"op": "add_mole_machine", "rel": rel})
+                    said.append(f"내 {REL_KO[rel]} 벽에 두더지잡기 기계를 놓았어요. '시작해줘' 라고 하면 시작해요")
                 else:
                     wall = ("left" if has(clause, ["왼쪽", "좌측", "왼편", "left"]) else
                             "right" if has(clause, ["오른쪽", "우측", "오른편", "right"]) else "back")
@@ -491,6 +583,10 @@ class RuleBrain:
                     sides = [w for w in ("left", "right", "back") if w == wall] if has(clause, ["왼", "오른", "우측", "좌측", "뒤", "정면"]) else []
                     actions.append({"op": "remove_scoreboard", "wall": sides[0] if sides else ""})
                     said.append("점수판을 치웠어요")
+                elif find_rel(clause):                   # "점수판 내 왼쪽에": 나 기준 방향의 벽
+                    rel = find_rel(clause)
+                    actions.append({"op": "add_scoreboard", "rel": rel})
+                    said.append(f"내 {REL_KO[rel]} 벽에 점수판을 달았어요")
                 else:
                     actions.append({"op": "add_scoreboard", "wall": wall})
                     said.append(f"{wall_ko} 벽에 점수판을 달았어요")
@@ -499,6 +595,16 @@ class RuleBrain:
                     hoop_count = 0
                     actions.append({"op": "remove_hoop"})
                     said.append("농구대를 치웠어요")
+                elif find_rel(clause) and not has(clause, ["가운데", "중앙", "한가운데"]):   # "내 왼쪽에 농구대": 나 기준 방향
+                    rel = find_rel(clause)
+                    hoop_count += 1
+                    actions.append({"op": "add_hoop", "rel": rel})
+                    said.append(f"내 {REL_KO[rel]} 벽 앞에 농구대를 세웠어요")
+                elif "벽" in clause and has(clause, ["왼쪽", "좌측", "오른쪽", "우측", "뒷벽", "뒤쪽 벽", "정면"]):
+                    wall = ("left" if has(clause, ["왼쪽", "좌측"]) else "right" if has(clause, ["오른쪽", "우측"]) else "back")
+                    hoop_count += 1
+                    actions.append({"op": "add_hoop", "wall": wall})
+                    said.append({"left": "왼쪽", "right": "오른쪽", "back": "정면"}[wall] + " 벽 앞에 농구대를 세웠어요")
                 else:
                     hz = HOOP_Z if z in (None, Z_BACK) else (5.0 if z == Z_MID else 3.5)
                     hoop_count += 1
@@ -716,6 +822,8 @@ You change the room only by calling the apply_actions tool once. Available ops:
   add_hoop    {{x?, z?}}                   a basketball hoop (rim 2.3 m high, faces the player). Default x=0, z={HOOP_Z}
                                            (centre of the far side: "가운데 뒤쪽"). Keep z >= 3.
                                            (x, z) is the pole; the rim sticks out about 0.5 m toward the player.
+              or  {{rel}}  / {{wall, pos?}}  stand with its back to a wall, facing into the room (rel = relative to the
+                                           player, see below; wall = that wall). Use rel for "내 앞에/왼쪽에 농구대".
   remove_hoop {{}}                         remove all hoops
   shoot       {{id}}                       throw that ball at the nearest hoop. Needs a hoop: if the room has none and the
                                            user did not ask for one, do not shoot; say a hoop is needed. Shots go one by one.
@@ -734,6 +842,14 @@ You change the room only by calling the apply_actions tool once. Available ops:
   remove_mole_machine {{}}                 remove the whack-a-mole machine
   set_color   {{id, color}}
   set_gravity {{value}}                    9.8 is normal
+  (Placing relative to the player) add_hoop, add_mole_machine, add_scoreboard, add_window and add_door also take rel instead of wall/pos:
+                                           rel "front" | "left" | "right" | "behind" = in that direction from where the player
+                                           stands and looks RIGHT NOW. The sketch draws a line from the player that way and
+                                           puts the object on the wall it hits, at the spot it hits (moved aside if taken).
+                                           Use rel when the user says 내 앞에 / 앞쪽에 / 왼쪽에 / 오른쪽에 / 뒤에 WITHOUT naming a
+                                           wall (no "벽"). Use wall when they name one ("왼쪽 벽에", "뒷벽에"). Never guess
+                                           a wall for a relative request: you do not know which way the player faces.
+                                           wall may also be "near" = the wall behind the start spot (z=0).
   add_window  {{wall?, pos?}}               a double casement window (2 m wide, 1.2 m high, 1.2-2.4 m above the floor) on a
                                            wall: "back" (default) puts it in the square ("네모칸", the poster frame) at the
                                            centre of the far wall; "left" / "right" side walls also work. One per wall.
@@ -743,6 +859,11 @@ You change the room only by calling the apply_actions tool once. Available ops:
                                            The user can also grab a handle with their hand and pull it sideways.
   close_window {{side?, wall?}}            close the panes
   remove_window {{wall?}}                  take the window down (wall left out = all)
+  add_door    {{rel?}} / {{wall, pos?}}       a door in a wall (only one; adding again moves it). Behind it is a small
+                                           side room (6 m along the wall, 5 m deep). When the door is open the user
+                                           can WALK through into that room. No rel/wall = "front" (in front of me).
+  open_door   {{}} / close_door {{}}           open or close the door (adds one in front of the player if none)
+  remove_door {{}}                         take the door away (a player in the side room is brought back)
   set_theme   {{theme}}                    change only the LOOK of the room (background, floor grid, wall lines,
                                            decorations); objects, positions and games stay as they are.
                                            theme is one of {list(THEMES)}: "space" = 우주 (stars, planets),
@@ -785,7 +906,8 @@ TOOL = {
                                                           "reset_score", "add_mole_machine", "start_mole_game",
                                                           "remove_mole_machine", "clear_boxes", "set_color",
                                                           "set_gravity", "set_theme", "add_window", "open_window",
-                                                          "close_window", "remove_window", "reset"]},
+                                                          "close_window", "remove_window", "add_door", "open_door",
+                                                          "close_door", "remove_door", "reset"]},
                         "side": {"type": "string", "enum": ["left", "right", "both"]},
                         "theme": {"type": "string", "enum": list(THEMES)},
                         "id": {"type": "string"}, "color": {"type": "string"},
@@ -793,7 +915,8 @@ TOOL = {
                         "w": {"type": "number"}, "h": {"type": "number"}, "d": {"type": "number"},
                         "radius": {"type": "number"}, "count": {"type": "integer"},
                         "value": {"type": "number"}, "tag": {"type": "string"}, "kind": {"type": "string"},
-                        "wall": {"type": "string", "enum": ["left", "right", "back"]}, "pos": {"type": "number"},
+                        "wall": {"type": "string", "enum": list(WALLS)}, "pos": {"type": "number"},
+                        "rel": {"type": "string", "enum": list(RELS)},
                     },
                     "required": ["op"],
                 },
@@ -820,6 +943,7 @@ def compact_state(state):
         "gravity": state.get("gravity", 9.8),
         "theme": state.get("theme", "default"),
         **({"windows": state["windows"]} if state.get("windows") else {}),
+        **({"door": state["door"]} if state.get("door") else {}),
     }
 
 
