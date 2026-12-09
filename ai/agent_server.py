@@ -59,6 +59,7 @@ X_LEFT, X_RIGHT, X_CENTER = -2.5, 2.5, 0.0
 Z_FRONT, Z_MID, Z_BACK = 2.0, 4.0, 6.5
 HOOP_Z = 7.2                       # default hoop spot (pole) near the far wall, rim faces the player
 BALL_COLORS = ["red", "blue", "green", "yellow", "orange", "purple", "pink", "white"]
+THEMES = ["default", "court"]      # room look (floor, walls, ceiling): plain grid room / basketball court (Theme.pde)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -265,6 +266,8 @@ def expand(actions, state):
             out.append({"op": "set_color", "id": a["id"], "color": a["color"]})
         elif op == "set_gravity":
             out.append({"op": "set_gravity", "value": clamp(float(a.get("value", 9.8)), 0.0, 30.0)})
+        elif op == "set_theme" and a.get("theme") in THEMES:
+            out.append({"op": "set_theme", "theme": a["theme"]})
         elif op == "reset":
             bins.clear()
             hoops = 0
@@ -300,6 +303,11 @@ W_BASKETBALL = ["농구공", "농구고", "basketball"]
 W_SCOREBOARD = ["점수판", "스코어보드", "전광판", "scoreboard"]
 W_SCORE_RESET = ["점수 초기화", "점수 리셋", "점수 0", "점수 지워", "reset score"]
 W_SHOOT = ["슛", "던져", "쏴", "골 넣", "shoot"]
+W_COURT = ["농구장", "농구 코트", "농구코트", "코트", "체육관", "court", "gym"]
+W_THEME = ["배경", "테마", "background", "theme"]
+W_THEME_DEFAULT = ["원래", "기본", "처음", "되돌", "default"]
+W_SURFACE = ["바닥", "벽", "천장", "floor", "wall", "ceiling"]          # "바닥도 벽도" after a theme = same request
+W_OBSTACLE_ONLY = ["장애물", "울타리", "막아", "둘러", "가둬", "obstacle", "fence"]
 
 
 def has(text, words):
@@ -374,6 +382,7 @@ class RuleBrain:
         low = text.lower()
         new_bb = []                                   # basketballs created earlier in this sentence
         hoop_count = len(state.get("hoops", []))
+        theme_said = False                            # a background was asked for earlier in this sentence
 
         for clause in split_clauses(low):
             colors = find_colors(clause)
@@ -384,7 +393,24 @@ class RuleBrain:
             for _, color, _ in colors:
                 targets += [i for i in self.ids_for(color, state) if i not in targets]
 
-            if has(clause, W_SCORE_RESET):
+            if has(clause, W_COURT) or has(clause, W_THEME):
+                # background: floor + walls + ceiling. "벽" here is the room's wall, not an obstacle
+                theme_said = True
+                if has(clause, W_COURT) and not has(clause, W_REMOVE) and not has(clause, W_THEME_DEFAULT):
+                    actions.append({"op": "set_theme", "theme": "court"})
+                    said.append("바닥과 벽을 농구장으로 바꿨어요")
+                    if has(clause, W_HOOP) and not has(clause, W_REMOVE):     # "농구장에 농구대도 세워줘"
+                        hoop_count += 1
+                        actions.append({"op": "add_hoop", "x": X_CENTER, "z": HOOP_Z})
+                        said.append("농구대를 세웠어요")
+                elif has(clause, W_REMOVE) or has(clause, W_THEME_DEFAULT) or has(clause, W_RESET):
+                    actions.append({"op": "set_theme", "theme": "default"})
+                    said.append("배경을 원래 방으로 되돌렸어요")
+                else:
+                    said.append("지금 만들 수 있는 배경은 농구장뿐이에요. '농구장 배경 만들어줘' 라고 해보세요")
+            elif theme_said and has(clause, W_SURFACE) and not colors and not has(clause, W_OBSTACLE_ONLY):
+                continue                                  # "...농구장 배경 만들어줘. 바닥도 벽도" -> already done
+            elif has(clause, W_SCORE_RESET):
                 actions.append({"op": "reset_score"})
                 said.append("점수를 0으로 되돌렸어요")
             elif has(clause, W_RESET):
@@ -634,7 +660,11 @@ You change the room only by calling the apply_actions tool once. Available ops:
   reset_score {{}}                         set goals / shots / streak back to 0
   set_color   {{id, color}}
   set_gravity {{value}}                    9.8 is normal
-  reset       {{}}
+  set_theme   {{theme}}                    the look of the whole room (floor, walls, ceiling). theme is one of {THEMES}:
+                                           "court" = basketball court (wooden floor with court lines, gym walls with
+                                           pads and windows, ceiling lights); "default" = the plain grid room.
+                                           It only changes the look: it adds no hoop, balls or scoreboard.
+  reset       {{}}                         everything back to the start, the theme too
 
 Rules:
 - Use ball ids exactly as they appear in the state.
@@ -644,6 +674,9 @@ Rules:
 - Never use move to put a ball into a container; use put_in so it lands in a free spot.
 - Balls with "kind": "basketball" are for the hoop. "hoops", "scoreboards" and "score" in the state show what exists.
 - Only create what the user asks for (a hoop, a scoreboard, balls); do not add extra objects on your own.
+- Background / floor / wall / ceiling words (배경, 테마, 바닥, 벽, 천장, 농구장, 체육관, court, gym) are about set_theme,
+  not obstacles: "농구장 배경 만들어줘 바닥도 벽도" is one set_theme "court". "원래 배경으로" is set_theme "default".
+  For a look that is not in the theme list, change nothing and say which backgrounds exist.
 - "say" is one short Korean sentence telling the user what you did.
 
 When you are told the user moved something by hand, look at the new state and the earlier instructions,
@@ -666,7 +699,9 @@ TOOL = {
                         "op": {"type": "string", "enum": ["move", "create_ball", "remove", "surround", "add_box",
                                                           "add_container", "put_in", "add_hoop", "remove_hoop",
                                                           "shoot", "add_scoreboard", "remove_scoreboard",
-                                                          "reset_score", "clear_boxes", "set_color", "set_gravity", "reset"]},
+                                                          "reset_score", "clear_boxes", "set_color", "set_gravity",
+                                                          "set_theme", "reset"]},
+                        "theme": {"type": "string", "enum": THEMES},
                         "id": {"type": "string"}, "color": {"type": "string"},
                         "x": {"type": "number"}, "z": {"type": "number"}, "r": {"type": "number"},
                         "w": {"type": "number"}, "h": {"type": "number"}, "d": {"type": "number"},
@@ -696,6 +731,7 @@ def compact_state(state):
                           if b.get("open") else {}))
                   for b in state.get("boxes", [])],
         "gravity": state.get("gravity", 9.8),
+        "theme": state.get("theme", "default"),
     }
 
 

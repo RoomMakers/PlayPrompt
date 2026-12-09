@@ -7,6 +7,7 @@
 //                예) 빨간 구체를 왼쪽에 배치하고, 파란 구체를 가운데로 옮긴 다음 초록 구체 주변에 장애물을 만들어줘
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
 //  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
+//  G : 농구장 배경 켜기/끄기 (테스트용. 보통은 "농구장 배경 만들어줘" 프롬프트)
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
 //
 // 3D는 P3D 대신 직접 원근 투영(Render.pde)으로 그림 → Intel OpenGL 드라이버 크래시 없음.
@@ -49,6 +50,7 @@ void resetScene() {
   scoreboards.clear();
   resetScore();
   gravity = 9.8;
+  theme = "default";
   balls.add(new Ball("red",     "red",     1.4, 1.2, 3.2, 0.22));
   balls.add(new Ball("blue",   "blue",   -1.5, 1.5, 3.6, 0.22));
   balls.add(new Ball("green",  "green",   0.6, 1.0, 5.2, 0.22));
@@ -134,6 +136,7 @@ void keyPressed() {
   if (isKey(77, 'm', 'ㅡ')) mouseHand = !mouseHand;
   if (isKey(66, 'b', 'ㅠ')) spawnBasketball();
   if (isKey(70, 'f', 'ㄹ')) shootNearest();
+  if (isKey(71, 'g', 'ㅎ')) setTheme(theme.equals("court") ? "default" : "court");
 }
 
 void keyReleased() {

@@ -97,6 +97,7 @@ class AgentLink implements Runnable {
     sc.setInt("goals", goals); sc.setInt("shots", shots); sc.setInt("streak", streak);
     st.setJSONObject("score", sc);
     st.setFloat("gravity", gravity);
+    st.setString("theme", theme);
     return st;
   }
 
@@ -227,6 +228,8 @@ class AgentLink implements Runnable {
       if (b != null) { b.colorName = a.getString("color", b.colorName); b.c = colorFor(b.colorName); }
     } else if (op.equals("set_gravity")) {
       gravity = a.getFloat("value", 9.8);
+    } else if (op.equals("set_theme")) {
+      setTheme(a.getString("theme", "default"));
     } else if (op.equals("reset")) {
       resetScene();
     }

@@ -25,6 +25,7 @@ void line3D(float x1, float y1, float z1, float x2, float y2, float z2) {
 }
 
 void drawRoom() {
+  if (theme.equals("court")) { drawCourtRoom(); return; }   // 농구장 배경 (Theme.pde)
   // 바닥 격자 (4장 반복 규칙)
   strokeWeight(1);
   for (int i = -int(ROOM_W); i <= ROOM_W; i++) {
