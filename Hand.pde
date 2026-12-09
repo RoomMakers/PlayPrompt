@@ -42,6 +42,13 @@ class Hand implements Runnable {
                                    // (^0.3: 손 속도가 2배여도 공은 23% 더 빠름 → 웹캠 떨림에 덜 민감, 그래도 세기 조절은 됨)
   final float SHOT_ARC = 0.87;     // 슛 각도 (라디안, 0.87 = 50도)
   final float RELEASE_Y = 2.0;     // 공이 손을 떠나는 높이 (m)
+  float fingerRatio = 2;           // 손목→가운데손가락 끝 / 손목→뿌리 (펴면 ~2, 앞·아래로 꺾으면 작아짐)
+  float ratioPeak = 2; int ratioPeakAt = 0, snapSeenAt = -100000;
+  boolean wasDown = false;
+  float flickSpeed = 0;            // 손가락 비율이 줄어든 속도 (/초) = 스냅 빠르기
+  float handUpRecent = 0;          // 최근 손이 위로 올라간 최고 속도 (m/s)
+  float lastSnapPower = 0;
+  int lostAt = -1;                 // 손이 안 보이기 시작한 시각 (-1 = 보임)
   final float ARM_GAIN = 4.9;      // 팔 슛 세기 배율: 공 속도 = ARM_GAIN × (팔 펴는 속도, 어깨너비/초)^0.3
   Ball snapBall = null;            // 방금 쏜 공: 0.35초 안에 손목을 꺾으면 백스핀
   int snapUntil = 0, snapAt = -100000;
@@ -95,8 +102,9 @@ class Hand implements Runnable {
         } else if (s.startsWith("P,")) {           // 팔 (어깨·팔꿈치·손목) — Arm.pde
           String[] v = s.split(",");
           if (v.length >= 12) {
-            float[] a = new float[11];
-            for (int i = 0; i < 11; i++) a[i] = Float.parseFloat(v[1 + i]);
+            float[] a = new float[14];                 // 2D 11개 + 3D 3개 (예전 트래커면 -1, 0, 0)
+            a[11] = -1;
+            for (int i = 0; i < 14 && 1 + i < v.length; i++) a[i] = Float.parseFloat(v[1 + i]);
             arm.raw = a;
             arm.lastAt = millis();
           }
@@ -160,6 +168,7 @@ class Hand implements Runnable {
     pos = player.toWorld(cam.x, cam.y, cam.z);
     pos.y = max(pos.y, 0.05);
     camVel = PVector.sub(cam, prevCam).div(max(dt, 1e-3));  // pmouse 개념: 이전 위치와의 차 = 속도
+    handUpRecent = max(handUpRecent * 0.85, camVel.y);
     PVector o = player.toWorld(0, 0, 0);
     vel = PVector.mult(player.toWorld(1, 0, 0).sub(o), camVel.x);
     vel.add(PVector.mult(player.toWorld(0, 1, 0).sub(o), camVel.y));
@@ -176,7 +185,11 @@ class Hand implements Runnable {
   }
 
   void interact(ArrayList<Ball> list, float dt) {
-    if (!visible && palmMode && holding != null && arm.ok && (arm.set || arm.extending || arm.shotReady)) {
+    if (!visible) { if (lostAt < 0) lostAt = millis(); } else lostAt = -1;
+    // 실제 슛 자세에선 셋으로 올리는 동안 손목이 뒤로 꺾여 손가락이 안 보이기 쉽다:
+    // 팔이 보이고 손목이 어깨 근처 이상이면 1.5초까지는 공을 계속 받치고 있는 것으로 본다
+    boolean armHolds = arm.ok && (arm.set || arm.extending || arm.shotReady || (arm.up > -0.6 && millis() - lostAt < 1500));
+    if (!visible && palmMode && holding != null && armHolds) {
       // 팔을 머리 위로 뻗으면 손이 웹캠 밖으로 나갈 수 있다: 팔이 보이면 슛 동작을 계속 따라간다
       if (arm.shotReady) { arm.shotReady = false; shootFromArm(holding); }
       wasPinch = false;
@@ -339,6 +352,7 @@ class Hand implements Runnable {
     if (arm.ok) {                                                  // 팔이 보이면: 실제 슛 동작(셋 → 팔 펴기)으로만 슛
       armed = false;
       if (arm.shotReady && holdTime > HOLD_MIN) { arm.shotReady = false; shootFromArm(b); return; }
+      if (holdTime > HOLD_MIN && snapNow() && arm.releaseNow(snapPower())) { shootFromArm(b); return; }   // 스냅 = 릴리즈
       arm.shotReady = false;
       closedTime = (open || arm.set || arm.extending) ? 0 : closedTime + dt;   // 셋 자세에선 손가락이 안 보여도 괜찮음
       if (closedTime > 0.6) { b.held = false; holding = null; palmMode = false; cooldownUntil = millis() + 600; }
@@ -407,14 +421,39 @@ class Hand implements Runnable {
   }
 
   // 스냅: 공이 손을 떠난 직후 손목을 꺾어 손가락이 아래(앞)로 가면 백스핀을 크게 → 림에 맞아도 부드럽게
+  // 손목 스냅: 가운데손가락 끝이 뿌리보다 아래로 가거나, 앞으로 꺾여 짧아 보임
+  boolean fingersDown() {
+    if (!jointsReady) return false;
+    float[] j = joints;
+    float tip = dist(j[0], j[1], j[24], j[25]), mcp = max(dist(j[0], j[1], j[18], j[19]), 1e-4);   // 손목 → 가운데손가락 끝 / 뿌리
+    fingerRatio = tip / mcp;
+    return j[25] > j[19] || fingerRatio < 1.45;
+  }
+
+  // 스냅 "순간": 꺾인 상태로 바뀌었거나, 0.35초 안에 손가락 비율이 확 줄어듦 (손바닥이 카메라를 보고 앞으로 꺾는 경우)
+  // 스냅 슛 세기: 손가락을 꺾은 빠르기 + 손을 위로 올린 속도 (팔 슛과 같은 단위)
+  float snapPower() {
+    lastSnapPower = max(SNAP_MIN_POWER, SNAP_FLICK_GAIN * flickSpeed + HAND_UP_GAIN * max(handUpRecent, 0));
+    return lastSnapPower;
+  }
+
+  boolean snapNow() {
+    if (!(tracked && jointsReady)) { wasDown = false; return false; }
+    boolean down = fingersDown();
+    int now = millis();
+    if (fingerRatio > ratioPeak || now - ratioPeakAt > 350) { ratioPeak = fingerRatio; ratioPeakAt = now; }
+    boolean snap = (down && !wasDown) || ratioPeak - fingerRatio > 0.35;
+    wasDown = down;
+    if (snap) flickSpeed = (ratioPeak - fingerRatio) / max((now - ratioPeakAt) / 1000.0, 0.05);
+    if (snap) { snapSeenAt = now; ratioPeak = fingerRatio; ratioPeakAt = now; }
+    return snap;
+  }
+
   void checkSnap() {
     if (snapBall == null) return;
     if (millis() > snapUntil) { snapBall = null; return; }
     if (!(tracked && jointsReady)) return;
-    float[] j = joints;
-    float tip = dist(j[0], j[1], j[24], j[25]), mcp = dist(j[0], j[1], j[18], j[19]);   // 손목 → 가운데손가락 끝 / 뿌리
-    boolean fingersDown = j[25] > j[19] || tip < mcp * 1.45;       // 끝이 뿌리보다 아래 / 앞으로 꺾여 짧아 보임
-    if (fingersDown) {
+    if (fingersDown()) {
       PVector v = snapBall.vel;
       float hv = max(sqrt(v.x * v.x + v.z * v.z), 1e-3);
       snapBall.omega.set(-v.z / hv * 28, 0, v.x / hv * 28);
