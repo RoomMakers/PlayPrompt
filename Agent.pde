@@ -205,7 +205,7 @@ class AgentLink implements Runnable {
       if (findBall(id) == null) {
         String kind = a.getString("kind", "plain");
         boolean bb = kind.equals("basketball");
-        float r = a.getFloat("r", bb ? 0.12 : 0.2);
+        float r = a.getFloat("r", bb ? 0.18 : 0.2);
         Ball nb = new Ball(id, bb ? "orange" : a.getString("color", "white"), a.getFloat("x", 0), 2.2, a.getFloat("z", 4), r);
         nb.kind = kind;
         balls.add(nb);

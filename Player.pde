@@ -13,8 +13,9 @@ class Player {
   void reset() { x = 0; z = 0.8; yaw = 0; pitch = radians(22); }   // 바닥의 공이 보이도록 살짝 내려다본 채로 시작
 
   void update(float dt) {
-    if (turnLeft)  yaw -= TURN * dt;
-    if (turnRight) yaw += TURN * dt;
+    float turn = (hand != null && hand.palmMode) ? TURN * 0.35 : TURN;   // 농구공을 받치고 있으면 천천히 돌아서 정밀 조준
+    if (turnLeft)  yaw -= turn * dt;
+    if (turnRight) yaw += turn * dt;
     if (lookDown || lookUp) lookPitch = Float.NaN;
     if (lookDown)  pitch += TURN * 0.7 * dt;
     if (lookUp)    pitch -= TURN * 0.7 * dt;

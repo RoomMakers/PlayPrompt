@@ -63,7 +63,7 @@ ArrayList<float[]> wallTaken(String wall, String skip) {
     if (w.wall.equals(wall) && !(skip.equals("window"))) t.add(new float[] { w.pos, w.W / 2 + w.FR });
   if (door != null && door.wall.equals(wall) && !skip.equals("door")) t.add(new float[] { door.pos, door.W / 2 + door.JAMB });
   for (Hoop h : hoops)                                                    // 벽을 등지고 선 농구대 (백보드 + 받침대)
-    if (h.wall().equals(wall) && !skip.equals("hoop")) t.add(new float[] { alongX ? h.x : h.z, 0.6 });
+    if (h.wall().equals(wall) && !skip.equals("hoop")) t.add(new float[] { alongX ? h.x : h.z, 0.8 });   // 백보드 1.5 m
   return t;
 }
 

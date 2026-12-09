@@ -764,18 +764,19 @@ void drawBasketball(Ball b) {
   if (s == null || c.z <= b.r) return;
   if (seams == null) buildSeams();
   float d = 2 * F() * b.r / sqrt(c.z * c.z - b.r * b.r);   // 실제 외곽선 크기 (가까우면 조금 더 큼) → 솔기 끝이 가장자리와 맞음
+  float al = (b.held && hand.palmMode) ? 0.45 : 1;          // 손바닥에 받치고 있으면 반투명 → 공 너머로 농구대를 보며 조준
   noStroke();
-  fill(118, 46, 20);                               ellipse(s.x, s.y, d, d);                                // 가장자리 그늘
-  fill(192, 88, 40);                               ellipse(s.x - d * 0.04, s.y - d * 0.04, d * 0.9, d * 0.9);
-  fill(220, 112, 56);                              ellipse(s.x - d * 0.1, s.y - d * 0.1, d * 0.62, d * 0.62);
-  fill(255, 196, 150, 70);                         ellipse(s.x - d * 0.2, s.y - d * 0.22, d * 0.28, d * 0.22); // 하이라이트
+  fill(118, 46, 20, 255 * al);                     ellipse(s.x, s.y, d, d);                                // 가장자리 그늘
+  fill(192, 88, 40, 255 * al);                     ellipse(s.x - d * 0.04, s.y - d * 0.04, d * 0.9, d * 0.9);
+  fill(220, 112, 56, 255 * al);                    ellipse(s.x - d * 0.1, s.y - d * 0.1, d * 0.62, d * 0.62);
+  fill(255, 196, 150, 70 * al);                    ellipse(s.x - d * 0.2, s.y - d * 0.22, d * 0.28, d * 0.22); // 하이라이트
   PVector eye = new PVector(player.x, player.EYE, player.z);
   if (d > 28) {
-    fill(120, 50, 24, 70);
+    fill(120, 50, 24, 70 * al);
     float pd = max(1, d * 0.012);
     for (PVector p : pebbles) { PVector q = ballSurface(b, p, eye); if (q != null) ellipse(q.x, q.y, pd, pd); }
   }
-  stroke(40, 22, 15); strokeWeight(max(1, d * 0.022)); noFill();
+  stroke(40, 22, 15, 255 * al); strokeWeight(max(1, d * 0.022)); noFill();
   for (PVector[] curve : seams) {
     PVector prev = null;
     for (PVector lp : curve) {
@@ -784,7 +785,7 @@ void drawBasketball(Ball b) {
       prev = q;
     }
   }
-  if (b.held) { noFill(); stroke(255, 255, 255, 200); strokeWeight(3); ellipse(s.x, s.y, d + 10, d + 10); }
+  if (b.held) { noFill(); stroke(255, 255, 255, 200 * al); strokeWeight(3); ellipse(s.x, s.y, d + 10, d + 10); }
 }
 
 void drawBall(Ball b) {
@@ -899,6 +900,40 @@ boolean drawSkeletonHand() {
     ellipse(px, py, fw * 1.8, fw * 1.8);
   }
   return true;
+}
+
+// 농구 제스처 표시: 부르는 중인 공에 줄어드는 고리, 받치고 있을 때 손바닥 고리, 슛 세기
+void drawGestureHints() {
+  if (hand.calling != null) {
+    Ball b = hand.calling;
+    PVector s = project(player.toCamera(b.pos.x, b.pos.y, b.pos.z));
+    if (s != null) {
+      float k = constrain(hand.callTime / 0.6, 0, 1), d = 2 * b.r * s.z;
+      noFill(); stroke(255, 170, 60, 220); strokeWeight(3);
+      arc(s.x, s.y, d + 26, d + 26, -HALF_PI, -HALF_PI + TWO_PI * k);
+    }
+  }
+  String tip = null;
+  if (hand.palmMode && arm.ok) {
+    tip = arm.extending ? "슛!" : arm.set ? "셋 OK - 팔을 쭉 펴면서 슛, 놓을 때 손목 스냅" :
+          "팔꿈치를 굽혀 공을 이마 앞으로 (셋)";
+  }
+  else if (hand.palmMode) tip = hand.armed ? "슛!" : "십자선을 농구대에 맞추고 손을 위로 쭉 밀면 슛 (팔이 안 보여서 밀기 방식)";
+  else if (hand.calling != null) tip = "손바닥을 그대로 내밀고 있으면 공이 손으로 와요";
+  else if (hand.open && hand.tracked) {
+    for (Ball b : balls) if (b.kind.equals("basketball")) { tip = "손바닥을 농구공 쪽으로 내밀어 보세요"; break; }
+  }
+  if (millis() - hand.snapAt < 1200) tip = "손목 스냅 좋아요! (백스핀)";
+  if (millis() - shotFeedbackAt < 2500) {                       // 빗나간 슛: 어디로 갔는지
+    tip = shotFeedback + (millis() - hand.lastPushAt < 6000 ? "   (방금 힘 " + nf(hand.lastPush, 1, 2) + ")" : "");
+  }
+  if (tip != null) {
+    textAlign(CENTER, CENTER); textSize(18);
+    float w = textWidth(tip) + 28, y = 74;                       // 화면 위쪽 (손·공을 가리지 않게)
+    noStroke(); fill(10, 12, 18, 170); rect(width / 2 - w / 2, y - 16, w, 32, 8);
+    fill(255, 196, 110); text(tip, width / 2, y);
+    textSize(14);
+  }
 }
 
 void drawHUD() {
