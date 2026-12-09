@@ -1,9 +1,9 @@
 import java.util.Arrays;
 import java.util.List;
 
-// 점수판: 벽에 붙는 전광판 (에이전트 add_scoreboard). 골 / 슛 / 성공률 / 연속 골.
-// 판 얼굴은 PGraphics 에 한 번 그려 두고(점수가 바뀔 때만 다시), 벽 위에 원근에 맞춰 세로 띠로 나눠 붙인다.
-// (JAVA2D 렌더러는 사각형에 이미지를 원근으로 입히지 못해서, 띠마다 아핀 변환으로 근사)
+// 벽 점수판 달기 — PGraphics 에 그린 판을 벽에 원근으로 붙이기 이용
+//  - 골 / 슛 / 성공률 / 연속 골을 보여 줌 (점수가 바뀔 때만 다시 그림)
+//  - 판 이미지를 세로 띠로 나눠 띠마다 기울여 붙여서 벽에 비스듬히 붙은 것처럼 보이게 함
 
 int goals = 0, shots = 0, streak = 0, bestStreak = 0;
 PFont sbLabelFont, sbDigitFont;

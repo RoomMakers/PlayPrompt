@@ -1,8 +1,8 @@
-// 에이전트 연결: 화면 아래 프롬프트 창에 입력한 문장을 Python 에이전트(ai/agent_server.py)로 보내고,
-// 돌아온 "행동 목록"을 3D 공간에 적용한다. 사람이 손으로 공을 옮기면 그 사실도 에이전트에 알린다.
-//   스케치 → 에이전트 : UDP 8771  (prompt / moved / state)
-//   에이전트 → 스케치 : UDP 8772  (actions / status / pong)
-// 교재: 11.5 키보드, 11.6 이벤트(keyPressed/keyTyped), 10장 텍스트, 16장 GUI(직접 만든 입력창)
+// AI 에이전트와 대화하기 — UDP 통신과 직접 만든 입력창 이용
+//  - 화면 아래 입력창에 쓴 문장을 Python 에이전트(ai/agent_server.py)로 보내고 (UDP 8771)
+//  - 에이전트가 돌려준 "행동 목록"(공 만들기, 농구대 세우기, 배경 바꾸기 …)을 방에 적용한다 (UDP 8772)
+//  - 손으로 공을 옮기면 그 사실도 에이전트에게 알려서 다시 정리할 수 있게 한다
+//  교재: 11.5 키보드, 11.6 이벤트(keyPressed/keyTyped), 10장 텍스트, 16장 GUI
 
 import java.util.concurrent.ConcurrentLinkedQueue;
 
@@ -42,7 +42,7 @@ class AgentLink implements Runnable {
 
   boolean connected() { return millis() - lastPong < 3000; }
 
-  // ---------------------------------------------------------------- 보내기
+  // ---------------------------------------------------------------- 에이전트에게 보내기 (UDP)
   void send(JSONObject msg) {
     if (sendSock == null) return;
     try {
@@ -153,7 +153,7 @@ class AgentLink implements Runnable {
     send(m);
   }
 
-  // ---------------------------------------------------------------- 매 프레임
+  // ---------------------------------------------------------------- 받은 행동을 방에 적용하기
   void update() {
     if (millis() - lastStateSent > 1000) {       // 1초마다 현재 상태 전송 (연결 확인 겸용)
       lastStateSent = millis();
@@ -218,7 +218,7 @@ class AgentLink implements Runnable {
       hoops.clear();
     } else if (op.equals("add_scoreboard")) {
       WallSpot sp = spotFor(a, 0.85, "scoreboard", "left");   // rel 이 있으면 나 기준 방향 (Placement.pde)
-      String wall = sp.wall.equals("front") ? "near" : sp.wall;   // "front" = 등 뒤 벽(친구 이름) → near
+      String wall = sp.wall.equals("front") ? "near" : sp.wall;   // "front" 로 와도 등 뒤 벽(near)
       if (!wall.equals("right") && !wall.equals("back") && !wall.equals("near")) wall = "left";
       Scoreboard old = findScoreboard(wall);           // 같은 벽에 이미 있으면 바꿔 단다
       if (old != null) scoreboards.remove(old);
@@ -297,7 +297,7 @@ class AgentLink implements Runnable {
     while (log.size() > 4) log.remove(0);
   }
 
-  // ---------------------------------------------------------------- 입력
+  // ---------------------------------------------------------------- 입력창에 글 쓰기 (키보드 이벤트)
   void focus() { focused = true; composing = false;moveF = moveB = moveL = moveR = false; turnLeft = turnRight = lookUp = lookDown = false; }
 
   void keyDown() {                     // keyPressed() 에서 호출 (입력창이 켜져 있을 때)
@@ -355,7 +355,7 @@ class AgentLink implements Runnable {
     }
   }
 
-  // ---------------------------------------------------------------- 그리기
+  // ---------------------------------------------------------------- 입력창과 대화 그리기
   void draw() {
     float y0 = height - BAR_H;
     textAlign(LEFT, CENTER);

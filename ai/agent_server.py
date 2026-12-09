@@ -57,7 +57,7 @@ CLAUDE_CODE_TIMEOUT = 60
 ROOM_W, ROOM_D = 4.0, 8.0          # x: -4..4   z: 0..8   (player starts at z=0.8 looking toward +z)
 X_CENTER = 0.0
 Z_FRONT, Z_MID = 2.0, 4.0          # default spots when the user names no place
-# 공 자리 "앞/왼쪽/뒤..." 는 지금 서 있는 곳과 보는 방향 기준 (친구 feat/court-theme): (앞으로 m, 오른쪽으로 m)
+# 공 자리 "앞/왼쪽/뒤..." 는 지금 서 있는 곳과 보는 방향 기준: (앞으로 m, 오른쪽으로 m)
 # 벽에 붙는 물건(농구대·점수판·두더지·창문·문)은 rel 로 보내고 스케치(Placement.pde)가 벽을 찾는다
 REL_SPOTS = {
     "front": (2.0, 0.0), "front_left": (2.0, -1.5), "front_right": (2.0, 1.5),

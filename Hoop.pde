@@ -1,8 +1,8 @@
-// 농구대: 에이전트가 만든다 (add_hoop). 받침대·기둥·투명 백보드·주황 림·그물.
-// 공은 림/백보드/기둥/받침대에 부딪히고, 림을 위에서 아래로 통과하면 골로 센다.
-// 좌표: (x, z) = 기둥이 서 있는 자리. 백보드와 림은 기둥에서 (fx, fz) 쪽(방 안쪽)으로 나와 있다.
-//  기본은 (0, -1) = 처음 서 있는 플레이어 쪽. 벽에 붙여 세우면 그 벽을 등지고 방 안쪽을 본다 (네 방향만: 상자 충돌이 축에 맞도록)
-//  농구대 자기 좌표: u = 백보드를 따라 옆으로, w = 기둥에서 방 안쪽으로 (m)
+// 농구대 세우고 골 넣기 — 림·백보드 충돌과 통과 판정 이용
+//  - 받침대·기둥·투명 백보드·림·그물을 그리고, 공이 부딪히면 튕기게 함
+//  - 공이 림을 위에서 아래로 통과하면 골 (그물이 출렁임, 연속 골 기록)
+//  - 벽에 세우면 그 벽을 등지고 방 안쪽을 봄. (x, z) = 기둥 자리, (fx, fz) = 백보드가 보는 방향
+//  - 빗나가면 짧다 / 길다 / 왼쪽 / 오른쪽을 알려 줌
 
 int goalAt = -100000;
 String goalText = "";
@@ -164,7 +164,7 @@ Hoop nearestHoop(PVector p) {
   return best;
 }
 
-// ------------------------------------------------------------------ 그리기
+// ------------------------------------------------------------------ 농구대 그리기
 float pxPerM(float wx, float wy, float wz) { return F() / max(player.toCamera(wx, wy, wz).z, 0.3); }
 
 boolean behindAxis(float wx, float wy, float wz, float cx, float cz) {
@@ -211,7 +211,7 @@ void drawBoard(Hoop h) {
   boardLine(h, u0 + 0.2, y1 - 0.08, u0 + 0.42, y0 + 0.2, w + 0.001);
   boardLine(h, u1 - 0.32, y1 - 0.1, u1 - 0.18, y1 - 0.38, w + 0.001);
   stroke(238, 242, 246, 230); strokeWeight(max(1, 0.022 * px));             // 슈팅 사각형
-  float s0 = -0.36, s1 = 0.36, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.52, sw = w + 0.002;   // 농구대 1.5배 (친구 arm-shot)
+  float s0 = -0.36, s1 = 0.36, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.52, sw = w + 0.002;   // 슈팅 사각형
   boardLine(h, s0, sy0, s1, sy0, sw); boardLine(h, s1, sy0, s1, sy1, sw);
   boardLine(h, s1, sy1, s0, sy1, sw); boardLine(h, s0, sy1, s0, sy0, sw);
   stroke(22, 22, 26); strokeWeight(max(2, 0.055 * px));                     // 테두리
