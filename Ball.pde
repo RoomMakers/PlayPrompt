@@ -18,6 +18,8 @@ class Ball {
   boolean pendingShot = false;  // shootAt 이 되면 가장 가까운 농구대로 슛
   int shootAt = 0;
   boolean shotActive = false;   // 슛해서 날아가는 중 (골 없이 바닥에 닿으면 연속 골 끊김)
+  boolean feedbackDone = false; // 이번 슛의 결과(골/빗나감)를 이미 알려줬나
+  String missHint = "";         // 빗나가면 보여줄 말 (슛하는 순간 계산)
   float lastY = 0;              // 지난 프레임 높이 (골 판정)
   // 회전 (농구공 솔기를 굴러가는 대로 돌리기 위해): 3x3 회전 행렬, 각속도
   float[] rot = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -45,6 +47,8 @@ class Ball {
         vel = h.shotVelocity(pos, 0.015);
         shots++;
         shotActive = true;
+        feedbackDone = false;
+        missHint = predictMiss(this, h);
         float hv = max(sqrt(vel.x * vel.x + vel.z * vel.z), 1e-3);
         omega.set(-vel.z / hv * 12, 0, vel.x / hv * 12);    // 백스핀
       }
@@ -74,7 +78,10 @@ class Ball {
 
     if (pos.y < r) {                         // 바닥
       pos.y = r;
-      if (shotActive) { shotActive = false; streak = 0; }   // 슛이 빗나감
+      if (shotActive) {                      // 슛이 빗나감
+        if (!feedbackDone) { shotFeedback = missHint; shotFeedbackAt = millis(); }   // 골 없이 바닥에 떨어짐 = 빗나감
+        shotActive = false; streak = 0;
+      }
       vel.y *= kind.equals("basketball") ? -0.72 : -0.55;   // 농구공은 더 통통 튄다
       vel.x *= 0.96; vel.z *= 0.96;          // 구름 마찰
       if (abs(vel.y) < 0.3) vel.y = 0;

@@ -6,7 +6,10 @@
 //  Enter       : 아래 프롬프트 창에 명령 입력 → Enter 로 전송 (ai/START_AGENT.cmd 가 켜져 있어야 함)
 //                예) 빨간 구체를 왼쪽에 배치하고, 파란 구체를 가운데로 옮긴 다음 초록 구체 주변에 장애물을 만들어줘
 //  TAB         : 자동 재배치 켜기/끄기 (손으로 공을 옮기면 에이전트가 다시 정리)
-//  B : 농구공 + 농구대      F : 가장 가까운 농구공 슛
+//  농구공      : 편 손바닥을 공에 대면 받치기 → 십자선을 농구대에 맞추고 실제 슛 동작
+//                (셋: 팔꿈치 굽혀 공을 이마 앞 → 팔을 쭉 펴며 슛 → 손목 스냅. 팔이 안 보이면 손을 위로 미는 방식)
+//                자동 조준 없음: 방향 = 십자선, 세기 = 팔 펴는 속도
+//  B : 농구공 하나          F : 가장 가까운 농구공 슛
 //  M : 마우스 손 켜기/끄기 (테스트용)      R : 리셋
 //
 // 3D는 P3D 대신 직접 원근 투영(Render.pde)으로 그림 → Intel OpenGL 드라이버 크래시 없음.
@@ -18,6 +21,7 @@ ArrayList<Box> boxes = new ArrayList<Box>();
 ArrayList<Hoop> hoops = new ArrayList<Hoop>();
 ArrayList<Scoreboard> scoreboards = new ArrayList<Scoreboard>();
 Hand hand;
+Arm arm = new Arm();
 AgentLink agent;
 boolean moveF, moveB, moveL, moveR;
 boolean turnLeft, turnRight, lookUp, lookDown;
@@ -59,6 +63,7 @@ void draw() {
   float dt = min(1.0 / frameRate, 1.0 / 20);
   agent.update();
   player.update(dt);
+  arm.update();
   hand.update(dt);
   hand.interact(balls, dt);
   for (Box x : boxes) x.update();
@@ -75,6 +80,8 @@ void draw() {
   drawRoom();
   for (Scoreboard s : scoreboards) s.draw();   // 벽에 붙어 있으니 다른 물체보다 먼저
   drawObjects();
+  drawGestureHints();
+  drawArmWidget();
   drawHUD();
   agent.draw();
   drawGoalPopup();
@@ -86,7 +93,7 @@ void spawnBasketball() {
   while (findBall(n == 1 ? "basketball" : "basketball" + n) != null) n++;
   PVector p = player.toWorld(0, 0, 2.2);           // 시작 시점(아래로 22도)에서 바닥에 떨어진 공이 보이는 거리
   Ball b = new Ball(n == 1 ? "basketball" : "basketball" + n, "orange",
-                    constrain(p.x, -ROOM_W + 0.3, ROOM_W - 0.3), 1.0, constrain(p.z, 0.3, ROOM_D - 0.3), 0.12);
+                    constrain(p.x, -ROOM_W + 0.3, ROOM_W - 0.3), 1.0, constrain(p.z, 0.3, ROOM_D - 0.3), 0.18);
   b.kind = "basketball";
   balls.add(b);
 }

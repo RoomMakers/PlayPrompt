@@ -190,7 +190,7 @@ def expand(actions, state):
             taken.add(new_id)
             x = clamp(float(a.get("x", 0)), -ROOM_W + 0.4, ROOM_W - 0.4)
             z = clamp(float(a.get("z", Z_FRONT if kind == "basketball" else Z_MID)), 0.4, ROOM_D - 0.4)
-            r = 0.12 if kind == "basketball" else clamp(float(a.get("r", 0.2)), 0.08, 0.5)
+            r = 0.18 if kind == "basketball" else clamp(float(a.get("r", 0.2)), 0.08, 0.5)
             pos[new_id] = (x, z)
             radius[new_id] = r
             kinds[new_id] = kind
@@ -610,7 +610,7 @@ Useful spots: left x={X_LEFT}, right x={X_RIGHT}, centre x=0 z={Z_MID}, front z=
 You change the room only by calling the apply_actions tool once. Available ops:
   move        {{id, x, z}}                 glide an existing ball to a spot on the floor
   create_ball {{color, x, z, r?, kind?}}   color is one of {BALL_COLORS}. kind "basketball" makes an orange
-                                           basketball (r 0.12, the only ball that fits through the hoop).
+                                           basketball (r 0.18, the only ball that fits through the hoop).
   remove      {{id}}
   surround    {{id, radius?, count?}}      ring of obstacle boxes around a ball (replaces that ball's old ring)
   add_box     {{x, z, w?, h?, d?, tag?}}   one SOLID obstacle box (nothing fits inside it)

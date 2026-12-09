@@ -2,16 +2,18 @@
 // 공은 림/백보드/기둥/받침대에 부딪히고, 림을 위에서 아래로 통과하면 골로 센다.
 // 좌표: (x, z) = 기둥이 서 있는 자리. 백보드와 림은 기둥에서 플레이어 쪽(-z)으로 나와 있다.
 
-final float SHOT_ASSIST = 0.8;   // 손으로 농구공을 던질 때 림 쪽으로 보정하는 정도 (0 = 보정 없음, 1 = 항상 정확)
 int goalAt = -100000;
 String goalText = "";
+String shotFeedback = "";        // 빗나간 슛이 어디로 갔는지 (짧다 / 길다 / 왼쪽 / 오른쪽)
+int shotFeedbackAt = -100000;
 
 class Hoop {
   float x, z;
-  final float RIM_Y = 2.3, RIM_R = 0.23, TUBE = 0.012;          // 림 높이·반지름·굵기 (어린이용 농구대 크기)
-  final float BOARD_W = 1.1, BOARD_H = 0.72, BOARD_BOTTOM = 2.15, BOARD_T = 0.03;
-  final float POLE_TOP = 2.5, POLE_R = 0.04, BASE_H = 0.22;
-  final float NET_DEPTH = 0.42, NET_BOTTOM_R = 0.13;
+  // 농구공(반지름 0.18)이 잘 보이도록 실제보다 1.5배 크게. 공:림 비율은 진짜 농구와 같다
+  final float RIM_Y = 2.3, RIM_R = 0.34, TUBE = 0.016;          // 림 높이·반지름·굵기
+  final float BOARD_W = 1.5, BOARD_H = 0.95, BOARD_BOTTOM = 2.1, BOARD_T = 0.03;
+  final float POLE_TOP = 2.7, POLE_R = 0.05, BASE_H = 0.22;
+  final float NET_DEPTH = 0.55, NET_BOTTOM_R = 0.2;
   final int NET_N = 12, NET_LEVELS = 4;
   int score = 0;
   float swing = 0;                                               // 그물 출렁임 (0..1)
@@ -30,7 +32,8 @@ class Hoop {
     float dx = b.pos.x - x, dz = b.pos.z - rimZ();
     float hd = sqrt(dx * dx + dz * dz);
     float ux = hd > 1e-4 ? dx / hd : 1, uz = hd > 1e-4 ? dz / hd : 0;
-    if (bounceOff(b, x + ux * RIM_R, RIM_Y, rimZ() + uz * RIM_R, TUBE, 0.5)) swing = max(swing, 0.5);
+    float rimBounce = b.omega.mag() > 15 ? 0.3 : 0.6;               // 스냅으로 백스핀이 걸린 공은 림에서 부드럽게 튐
+    if (bounceOff(b, x + ux * RIM_R, RIM_Y, rimZ() + uz * RIM_R, TUBE, rimBounce)) swing = max(swing, 0.5);
     // 2) 백보드  3) 기둥  4) 받침대
     bounceBox(b, x - BOARD_W / 2, x + BOARD_W / 2, BOARD_BOTTOM, BOARD_BOTTOM + BOARD_H, boardZ(), boardZ() + BOARD_T, 0.7);
     bounceOff(b, x, constrain(b.pos.y, 0, POLE_TOP), z, POLE_R, 0.5);
@@ -88,6 +91,7 @@ class Hoop {
     score++;
     goals++;
     if (b.shotActive) { streak++; bestStreak = max(bestStreak, streak); }
+    b.feedbackDone = true;
     b.shotActive = false;
     swing = 1;
     goalAt = millis();
@@ -114,20 +118,27 @@ class Hoop {
   }
 }
 
+// 슛하는 순간, 아무것에도 안 부딪힌다면 공이 림 높이를 지날 자리를 계산해서 "빗나가면 뭐라고 할지" 정해 둔다.
+// (림·백보드에 맞고 튄 뒤의 위치로 판단하면 길게 쏜 공이 튕겨 나와 "짧아요" 가 되는 문제가 있어서)
+String predictMiss(Ball b, Hoop h) {
+  float g = max(gravity, 0.01), dy = h.RIM_Y - b.pos.y, vy = b.vel.y;
+  float disc = vy * vy - 2 * g * dy;
+  if (disc < 0) return "짧아요 - 림 높이까지 못 갔어요. 더 세게";
+  float t = (vy + sqrt(disc)) / g;                                 // 내려오면서 림 높이를 지나는 시간
+  float px = b.pos.x + b.vel.x * t, pz = b.pos.z + b.vel.z * t;
+  float dx = h.x - player.x, dz = h.rimZ() - player.z, len = max(sqrt(dx * dx + dz * dz), 0.01);
+  dx /= len; dz /= len;                                            // 플레이어 → 림 방향
+  float ox = px - h.x, oz = pz - h.rimZ();
+  float along = ox * dx + oz * dz, side = ox * dz - oz * dx;       // 앞뒤로 / 옆으로 얼마나 벗어나나
+  boolean sideMiss = abs(side) > h.RIM_R * 0.7;                    // 옆으로 이만큼 벗어나면 세기와 상관없이 안 들어감 → 방향부터
+  if (!sideMiss || abs(along) > abs(side) * 2.5) return along < 0 ? "짧아요 - 조금 더 세게" : "길어요 - 조금 더 약하게";
+  return side > 0 ? "오른쪽으로 빗나갔어요 - 십자선을 조금 왼쪽으로" : "왼쪽으로 빗나갔어요 - 십자선을 조금 오른쪽으로";
+}
+
 Hoop nearestHoop(PVector p) {
   Hoop best = null; float bd = 1e9;
   for (Hoop h : hoops) { float d = dist(p.x, p.z, h.x, h.rimZ()); if (d < bd) { bd = d; best = h; } }
   return best;
-}
-
-// 손으로 던진 농구공: 대략 농구대 쪽으로 위로 던졌으면 이상적인 궤도 쪽으로 보정
-PVector assistThrow(Ball b, PVector v) {
-  Hoop h = nearestHoop(b.pos);
-  if (h == null || SHOT_ASSIST <= 0 || v.y < 0.8) return v;
-  PVector ideal = h.shotVelocity(b.pos, 0);
-  float m = sqrt(v.x * v.x + v.z * v.z) * sqrt(ideal.x * ideal.x + ideal.z * ideal.z);
-  if (m > 1e-4 && (v.x * ideal.x + v.z * ideal.z) / m < 0.5) return v;   // 농구대와 다른 쪽으로 던짐
-  return PVector.lerp(v, ideal, SHOT_ASSIST);
 }
 
 // ------------------------------------------------------------------ 그리기
@@ -172,7 +183,7 @@ void drawBoard(Hoop h) {
   line3D(x0 + 0.2, y1 - 0.08, bz - 0.001, x0 + 0.42, y0 + 0.2, bz - 0.001);
   line3D(x1 - 0.32, y1 - 0.1, bz - 0.001, x1 - 0.18, y1 - 0.38, bz - 0.001);
   stroke(238, 242, 246, 230); strokeWeight(max(1, 0.022 * px));             // 슈팅 사각형
-  float sx0 = h.x - 0.26, sx1 = h.x + 0.26, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.4, sz = bz - 0.002;
+  float sx0 = h.x - 0.36, sx1 = h.x + 0.36, sy0 = h.RIM_Y + 0.02, sy1 = h.RIM_Y + 0.52, sz = bz - 0.002;
   line3D(sx0, sy0, sz, sx1, sy0, sz); line3D(sx1, sy0, sz, sx1, sy1, sz);
   line3D(sx1, sy1, sz, sx0, sy1, sz); line3D(sx0, sy1, sz, sx0, sy0, sz);
   stroke(22, 22, 26); strokeWeight(max(2, 0.055 * px));                     // 테두리
@@ -231,7 +242,7 @@ void drawHoopRim(Hoop h, boolean back) {
 void drawGoalPopup() {
   if (hoops.size() > 0) {
     textAlign(RIGHT, TOP); textSize(18); fill(255, 200, 120);
-    text("골: " + goals + "   [B] 농구공  [F] 슛", width - 14, 12);
+    text("골: " + goals + "   [B] 농구공", width - 14, 12);
   }
   int age = millis() - goalAt;
   if (age < 1600) {
